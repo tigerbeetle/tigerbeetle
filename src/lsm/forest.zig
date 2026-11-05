@@ -755,7 +755,7 @@ pub fn ForestType(comptime _Storage: type, comptime groove_cfg: anytype) type {
             const last_beat = compaction_beat == constants.lsm_compaction_ops - 1;
 
             if (last_beat) {
-                assert(forest.grid.superblock.storage.unflushed == 0);
+                assert(forest.grid.superblock.storage.fully_flushed());
             }
 
             const callback = forest.progress.?.compact.callback;
