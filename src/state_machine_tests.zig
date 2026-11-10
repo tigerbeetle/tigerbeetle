@@ -2032,6 +2032,48 @@ test "expire_pending_transfers: multiple pulses" {
     );
 }
 
+test "expire_pending_transfers: expiry not before expires_at" {
+    try check(
+        \\ account A1  0  0  0  0  _  _  _ _ L1 C1   _   _   _ _ _ _ _ _ created
+        \\ account A2  0  0  0  0  _  _  _ _ L1 C1   _   _   _ _ _ _ _ _ created
+        \\ commit create_accounts
+
+        // Pending transfer expires at 200000003.
+        \\ transfer   T1 A1 A2    10  _  _  _  _    2 L1 C1   _ PEN   _   _   _   _  _ _ _ _ _ created
+        \\ commit create_transfers
+
+        // Each pulse can expire at most 30 transfers.
+        \\ tick 29 nanoseconds
+
+        // Two pending transfers that expire at the same timestamp 200000033.
+        \\ transfer   T2 A1 A2    10  _  _  _  _    2 L1 C1   _ PEN   _   _   _   _  _ _ _ _ _ created
+        \\ commit create_transfers
+        \\
+        \\ tick 999999999 nanoseconds
+        \\
+        \\ transfer   T3 A1 A2    10  _  _  _  _    1 L1 C1   _ PEN   _   _   _   _  _ _ _ _ _ created
+        \\ commit create_transfers
+
+        // After the tick, `prepare_timestamp` will be 200000003.
+        // Only T1 should expire, although the state machine will advance
+        // `prefetch_timestamp` to 200000033 to accommodate a full batch
+        // of possible expirations.
+        \\ tick 999999970 nanoseconds
+        \\
+        \\ lookup_account A1 20  0  0  0  _
+        \\ lookup_account A2  0  0 20  0  _
+        \\ commit lookup_accounts
+
+        // After another tick, `prepare_timestamp` will be 200000033 + 1,
+        // T2 and T3 must expire.
+        \\ tick 1 nanoseconds
+        \\
+        \\ lookup_account A1  0  0  0  0  _
+        \\ lookup_account A2  0  0  0  0  _
+        \\ commit lookup_accounts
+    );
+}
+
 test "create_transfers: empty" {
     try check(
         \\ commit create_transfers

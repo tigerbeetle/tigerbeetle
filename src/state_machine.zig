@@ -1180,7 +1180,7 @@ pub fn StateMachineType(comptime Storage: type) type {
         /// timestamp of the batch.
         /// For multi-batch requests, this function expects a single, already decoded batch.
         fn prepare_delta_nanoseconds(
-            self: *StateMachine,
+            self: *const StateMachine,
             operation: Operation,
             batch: []const u8,
         ) u64 {
@@ -5053,7 +5053,31 @@ fn ExpirePendingTransfersWorkerType(comptime StateMachine: type) type {
 
         pub fn pulse_needed(worker: *const ExpirePendingTransfersWorker, timestamp: u64) bool {
             assert(worker.timestamp_next >= TimestampRange.timestamp_min);
+
+            // Checked before the state machine advances the prepare timestamp.
+            // See `prefetch_expires_at_max()`.
             return worker.timestamp_next <= timestamp;
+        }
+
+        /// Since `prefetch_timestamp` is assigned to the latest item in the batch,
+        /// expiring transfers where `expires_at <= prefetch_timestamp` could cause
+        /// a transfer to expire _before_ `expires_at` if two transfers share the same
+        /// expiry timestamp. For that reason, we search for transfers that expire at
+        /// the lowest possible timestamp assigned.
+        fn prefetch_expires_at_max(worker: *const ExpirePendingTransfersWorker) u64 {
+            const state_machine: *const StateMachine = worker.parent_const();
+            assert(state_machine.prefetch_input != null);
+            assert(state_machine.prefetch_operation.? == .pulse);
+            assert(TimestampRange.valid(state_machine.prefetch_timestamp));
+
+            const expires_at_max: u64 = state_machine.prefetch_timestamp -
+                state_machine.prepare_delta_nanoseconds(
+                    state_machine.prefetch_operation.?,
+                    state_machine.prefetch_input.?,
+                );
+            assert(TimestampRange.valid(expires_at_max));
+
+            return expires_at_max;
         }
 
         pub fn prefetch(worker: *ExpirePendingTransfersWorker) void {
@@ -5063,7 +5087,6 @@ fn ExpirePendingTransfersWorkerType(comptime StateMachine: type) type {
             assert(state_machine.scan_lookup_buffer_offset == 0);
             assert(state_machine.scan_lookup_results.items.len == 0);
             assert(state_machine.forest.scan_buffer_pool.scan_buffer_used == 0);
-            assert(TimestampRange.valid(state_machine.prefetch_timestamp));
 
             // We must be constrained to the same limit as `create_transfers`.
             const scan_buffer_size = @max(
@@ -5082,14 +5105,16 @@ fn ExpirePendingTransfersWorkerType(comptime StateMachine: type) type {
                 state_machine.scan_lookup_buffer[0..scan_buffer_size],
             );
 
-            assert(worker.timestamp_next <= state_machine.prefetch_timestamp);
+            const expires_at_max: u64 = worker.prefetch_expires_at_max();
+            assert(worker.timestamp_next <= expires_at_max);
             maybe(worker.timestamp_next == TimestampRange.timestamp_min);
+
             const scan_builder = state_machine.scan_builder.get(.expire_pending_transfers);
             const scan = scan_builder.scan(
                 state_machine.forest.scan_buffer_pool.acquire_assume_capacity(),
                 .{
                     .snapshot = state_machine.forest.grooves.transfers.prefetch_snapshot.?,
-                    .expires_at_max = state_machine.prefetch_timestamp,
+                    .expires_at_max = expires_at_max,
                 },
             );
 
@@ -5120,7 +5145,7 @@ fn ExpirePendingTransfersWorkerType(comptime StateMachine: type) type {
             assert(state_machine.pulse.action == .expire_pending_transfers);
             const worker: *ExpirePendingTransfersWorker =
                 &state_machine.pulse.expire_pending_transfers;
-            assert(worker.timestamp_next <= state_machine.prefetch_timestamp);
+            assert(worker.timestamp_next <= worker.prefetch_expires_at_max());
             maybe(worker.timestamp_next == TimestampRange.timestamp_min);
 
             state_machine.scan_lookup_buffer_offset = @intCast(results.len * @sizeOf(Transfer));
@@ -5192,12 +5217,12 @@ fn ExpirePendingTransfersWorkerType(comptime StateMachine: type) type {
                 state_machine.scan_lookup_buffer[0..state_machine.scan_lookup_buffer_offset],
             );
 
+            const expires_at_max: u64 = worker.prefetch_expires_at_max();
             const grooves = &state_machine.forest.grooves;
             for (transfers) |expired| {
                 assert(expired.flags.pending == true);
                 const expires_at = expired.timestamp + expired.timeout_ns();
-
-                assert(expires_at <= state_machine.prefetch_timestamp);
+                assert(expires_at <= expires_at_max);
 
                 grooves.accounts.prefetch_enqueue(.{ .id = expired.debit_account_id });
                 grooves.accounts.prefetch_enqueue(.{ .id = expired.credit_account_id });
@@ -5369,6 +5394,15 @@ fn ExpirePendingTransfersWorkerType(comptime StateMachine: type) type {
                 worker,
             ));
             const state_machine: *StateMachine = @alignCast(@fieldParentPtr("pulse", pulse));
+            return state_machine;
+        }
+
+        inline fn parent_const(worker: *const ExpirePendingTransfersWorker) *const StateMachine {
+            const pulse: *const StateMachine.Pulse = @alignCast(@fieldParentPtr(
+                "expire_pending_transfers",
+                worker,
+            ));
+            const state_machine: *const StateMachine = @alignCast(@fieldParentPtr("pulse", pulse));
             return state_machine;
         }
     };
