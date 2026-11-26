@@ -574,6 +574,7 @@ pub fn AOFType(comptime IO: type) type {
                 var skip_buffer = try allocator.alloc(u8, 1 * MiB);
                 defer allocator.free(skip_buffer);
 
+                var search_start = count;
                 while (it.offset < it.size) {
                     const bytes_read = try it.io.aof_blocking_pread_all(
                         it.file_descriptor,
@@ -583,15 +584,20 @@ pub fn AOFType(comptime IO: type) type {
                     const offset = std.mem.findPos(
                         u8,
                         skip_buffer[0..bytes_read],
-                        count,
+                        search_start,
                         std.mem.asBytes(&magic_number),
                     );
 
                     if (offset) |offset_bytes| {
                         it.offset += offset_bytes;
                         break;
+                    } else if (bytes_read < skip_buffer.len) {
+                        it.offset = it.size;
+                        break;
                     } else {
-                        it.offset += skip_buffer.len;
+                        // Keep enough overlap to recognize a marker split across reads.
+                        it.offset += bytes_read - (@sizeOf(@TypeOf(magic_number)) - 1);
+                        search_start = 0;
                     }
                 }
             }
