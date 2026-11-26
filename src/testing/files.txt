@@ -376,7 +376,6 @@ src/clients/tests/conformance/api.zig
 src/clients/tests/conformance/arena.zig
 src/clients/tests/conformance/ast.zig
 src/clients/tests/conformance/parser.zig
-src/clients/tests/conformance/printer.zig
 src/clients/tests/conformance_test.zig
 src/clients/tests/suites/account_balances_get.zig
 src/clients/tests/suites/account_transfers_get.zig
@@ -542,6 +541,7 @@ src/stdx/radix_benchmark.zig
 src/stdx/ring_buffer.zig
 src/stdx/shell.zig
 src/stdx/sort_test.zig
+src/stdx/source_printer.zig
 src/stdx/stack.zig
 src/stdx/stdx.zig
 src/stdx/testing/fuzz.zig
