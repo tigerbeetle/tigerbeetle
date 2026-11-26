@@ -335,6 +335,9 @@ pub fn ReplicaType(
         /// Context for SuperBlock.view_change(), which can happen concurrently to .checkpoint().
         superblock_context_view_change: SuperBlock.Context = undefined,
 
+        /// Flush grid writes before the superblock references the written blocks.
+        checkpoint_flush: Storage.Flush = undefined,
+
         grid: Grid,
         grid_reads: IOPSType(BlockRead, constants.grid_repair_reads_max) = .{},
         grid_repair_tables: IOPSType(Grid.RepairTable, constants.grid_missing_tables_max) = .{},
@@ -5125,10 +5128,37 @@ pub fn ReplicaType(
                     self.op_checkpoint(),
                     self.op_checkpoint_next(),
                 });
-                self.grid.assert_only_repairing();
-
-                return self.commit_dispatch_resume();
+                self.commit_checkpoint_data_flush();
             }
+        }
+
+        fn commit_checkpoint_data_flush(self: *Replica) void {
+            assert(self.commit_stage == .checkpoint_data);
+            assert(self.commit_stage.checkpoint_data.count() ==
+                CommitStage.CheckpointDataProgress.len);
+            assert(self.commit_dispatch_entered);
+            // A flush covers only finished writes, so no checkpoint grid writes can be in-flight.
+            self.grid.assert_only_repairing();
+
+            if (self.superblock.storage.completed_writes_flushed()) {
+                self.commit_dispatch_resume();
+            } else {
+                self.superblock.storage.flush_sectors(
+                    commit_checkpoint_data_flush_callback,
+                    &self.checkpoint_flush,
+                );
+            }
+        }
+
+        fn commit_checkpoint_data_flush_callback(flush: *Storage.Flush) void {
+            const self: *Replica = @alignCast(@fieldParentPtr("checkpoint_flush", flush));
+            assert(self.commit_stage == .checkpoint_data);
+            assert(self.commit_stage.checkpoint_data.count() ==
+                CommitStage.CheckpointDataProgress.len);
+            assert(self.commit_dispatch_entered);
+            self.grid.assert_only_repairing();
+
+            self.commit_dispatch_resume();
         }
 
         fn commit_checkpoint_superblock(self: *Replica) enum { ready, pending } {

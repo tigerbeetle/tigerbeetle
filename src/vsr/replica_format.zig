@@ -220,9 +220,12 @@ fn ReplicaFormatType(comptime Storage: type) type {
             assert(!self.formatting_superblock);
             assert(self.writes_pending == 0);
 
-            self.formatting = true;
-            storage.flush_sectors(flush_callback, &self.flush);
-            while (self.formatting) storage.run();
+            if (!storage.completed_writes_flushed()) {
+                self.formatting = true;
+                storage.flush_sectors(flush_callback, &self.flush);
+                while (self.formatting) storage.run();
+            }
+            assert(storage.completed_writes_flushed());
         }
 
         fn flush_callback(flush: *Storage.Flush) void {
