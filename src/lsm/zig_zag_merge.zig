@@ -37,6 +37,9 @@ pub fn ZigZagMergeIteratorType(
     /// The stream may become empty or `Pending` _after_ probing.
     comptime stream_probe: fn (context: *Context, stream_index: u32, probe_key: Key) void,
 ) type {
+    assert(@typeInfo(Key) == .int);
+    assert(@typeInfo(Key).int.signedness == .unsigned);
+
     return struct {
         const ZigZagMergeIterator = @This();
 
