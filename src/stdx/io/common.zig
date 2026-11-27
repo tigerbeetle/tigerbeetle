@@ -285,10 +285,16 @@ pub fn aof_blocking_open(io_std: std.Io, dir_fd: posix.fd_t, path: []const u8) !
     return file.handle;
 }
 
+/// Returns a cryptographically random array of bytes, see `crypto_random_bytes`.
+pub fn crypto_random_array(comptime IO: type, n: comptime_int, io: *IO) [n]u8 {
+    var buffer: [n]u8 = undefined;
+    io.crypto_random_bytes(&buffer);
+    return buffer;
+}
+
 /// Returns a cryptographically random integer, see `crypto_random_bytes`.
 pub fn crypto_random_int(comptime IO: type, comptime T: type, io: *IO) T {
-    var buffer: [@sizeOf(T)]u8 = undefined;
-    io.crypto_random_bytes(&buffer);
+    const buffer = crypto_random_array(IO, @sizeOf(T), io);
     const value = std.mem.readInt(T, &buffer, .little);
 
     if (T == u128) {
