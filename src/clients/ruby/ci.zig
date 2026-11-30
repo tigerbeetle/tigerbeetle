@@ -107,9 +107,9 @@ pub fn validate_release_sample(shell: *Shell, gpa: std.mem.Allocator, options: s
 }
 
 pub fn release_published_latest(shell: *Shell) ![]const u8 {
-    const output = try shell.exec_stdout("gem search --exact --versions tigerbeetle", .{});
+    const output = try shell.exec_stdout("gem search --exact --versions --remote tigerbeetle", .{});
     const version_start = std.mem.indexOf(u8, output, "(").? + 1;
-    const version_end = std.mem.indexOf(u8, output, ")").?;
+    const version_end = std.mem.indexOf(u8, output, ",").?;
 
     return output[version_start..version_end];
 }
