@@ -33,8 +33,7 @@ pub fn command_benchmark(
     // Note: we intentionally don't use a temporary directory for this data file, and instead just
     // put it into CWD, as performance of TigerBeetle very much depends on a specific file system.
     const data_file = args.file orelse data_file: {
-        var random_bytes: [4]u8 = undefined;
-        io.crypto_random_bytes(&random_bytes);
+        const random_bytes = io.crypto_random_array(4);
         const random_suffix: [8]u8 = std.fmt.bytesToHex(random_bytes, .lower);
         break :data_file "0_0-" ++ random_suffix ++ ".tigerbeetle.benchmark";
     };

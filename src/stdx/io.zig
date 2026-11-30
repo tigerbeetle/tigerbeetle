@@ -2,6 +2,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const os = std.os;
 
+pub const common = @import("io/common.zig");
+
 const IO_Linux = @import("io/linux.zig").IO;
 const IO_LinuxEpoll = @import("io/linux_epoll.zig").IO;
 const IO_Darwin = @import("io/darwin.zig").IO;

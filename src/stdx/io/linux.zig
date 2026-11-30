@@ -1888,6 +1888,10 @@ pub const IO = struct {
         stdx.os.getrandom(buffer);
     }
 
+    pub fn crypto_random_array(io: *IO, n: comptime_int) [n]u8 {
+        return common.crypto_random_array(IO, n, io);
+    }
+
     pub fn crypto_random_int(io: *IO, comptime T: type) T {
         return common.crypto_random_int(IO, T, io);
     }
