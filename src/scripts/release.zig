@@ -29,6 +29,7 @@ const ci_go = @import("../clients/go/ci.zig");
 const ci_java = @import("../clients/java/ci.zig");
 const ci_node = @import("../clients/node/ci.zig");
 const ci_python = @import("../clients/python/ci.zig");
+const ci_ruby = @import("../clients/ruby/ci.zig");
 const ci_rust = @import("../clients/rust/ci.zig");
 
 const MiB = stdx.MiB;
@@ -1078,6 +1079,8 @@ fn publish_ruby(shell: *Shell, info: VersionInfo) !void {
     defer section.close();
 
     assert(try shell.dir_exists("zig-out/dist/ruby"));
+
+    if (try is_already_published(shell, ci_ruby, info)) return;
 
     const token = try publish_ruby_trusted_publishing_token(shell);
     assert(token.len > 0);
