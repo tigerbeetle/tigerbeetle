@@ -796,6 +796,7 @@ fn publish(
             \\* Node.js: `npm install --save-exact tigerbeetle-node@{[tag]s}`
             \\* Python: `pip install tigerbeetle=={[tag]s}`
             \\* Rust: `cargo add tigerbeetle@={[tag]s}`
+            \\* Ruby: `gem install tigerbeetle -v {[tag]s}`
             \\
             \\## Changelog
             \\
