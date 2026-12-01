@@ -625,7 +625,9 @@ fn RunnerType(comptime options: Options) type {
             context.commit_timestamp_expected = context.state_machine.prepare_timestamp;
 
             // Pulse is executed when the cluster is idle.
-            context.pulse();
+            if (context.state_machine.pulse_needed(context.state_machine.prepare_timestamp)) {
+                context.pulse();
+            }
         }
 
         fn account(
@@ -1235,7 +1237,7 @@ const TestContext = struct {
                 .verify_push = true,
             }),
 
-            .op = 1,
+            .op = 0,
             .commit_timestamp_expected = 0,
             .state = .idle,
 
@@ -1321,10 +1323,20 @@ const TestContext = struct {
         maybe(context.pending.empty());
         defer assert(context.pending.empty());
 
-        const pulse_needed = context.state_machine.pulse_needed(
-            context.state_machine.prepare_timestamp,
-        );
-        maybe(pulse_needed);
+        const pulse_needed: bool = pulse_needed: {
+            if (context.state_machine.prepare_timestamp == 0) {
+                assert(context.op == 0);
+                assert(context.state_machine.pulse.expire_pending_transfers.timestamp_next ==
+                    TimestampRange.timestamp_max);
+
+                break :pulse_needed false;
+            }
+            assert(TimestampRange.valid(context.state_machine.prepare_timestamp));
+
+            break :pulse_needed context.state_machine.pulse_needed(
+                context.state_machine.prepare_timestamp,
+            );
+        };
 
         // Pulse is executed in a best-effort manner
         // after committing the current pipelined operation.
@@ -1348,16 +1360,14 @@ const TestContext = struct {
     fn pulse(context: *TestContext) void {
         assert(context.state == .idle);
 
-        if (context.state_machine.pulse_needed(context.state_machine.prepare_timestamp)) {
-            const operation = vsr.Operation.pulse.cast(StateMachine.Operation);
-            const reply = context.raw_request(
-                operation,
-                &.{},
-                undefined, // Not used by pulses.
-            );
-            assert(reply.len == 0);
-            context.commit_timestamp_expected = context.state_machine.prepare_timestamp;
-        }
+        const operation = vsr.Operation.pulse.cast(StateMachine.Operation);
+        const reply = context.raw_request(
+            operation,
+            &.{},
+            undefined, // Not used by pulses.
+        );
+        assert(reply.len == 0);
+        context.commit_timestamp_expected = context.state_machine.prepare_timestamp;
     }
 
     fn raw_request(
@@ -1366,8 +1376,8 @@ const TestContext = struct {
         message_body: []align(constants.cache_line_size) const u8,
         output_buffer: *align(constants.cache_line_size) [constants.message_body_size_max]u8,
     ) []align(constants.cache_line_size) const u8 {
-        assert(context.op > 0);
-        defer context.op += 1;
+        maybe(context.op == 0);
+        context.op += 1;
 
         assert(context.state == .idle);
         defer assert(context.state == .idle);
@@ -2056,7 +2066,7 @@ test "expire_pending_transfers: expiry not before expires_at" {
 
         // After the tick, `prepare_timestamp` will be 200000003.
         // Only T1 should expire, although the state machine will advance
-        // `prefetch_timestamp` to 200000033 to accommodate a full batch
+        // `prepare_timestamp` to 200000033 to accommodate a full batch
         // of possible expirations.
         \\ tick 999999970 nanoseconds
         \\
