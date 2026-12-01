@@ -7,7 +7,7 @@ const maybe = vsr.stdx.maybe;
 
 const stdx = vsr.stdx;
 const tb = vsr.tigerbeetle;
-const IO = vsr.io.IO;
+const IO = stdx.IO;
 const Time = stdx.Time;
 const MessagePool = vsr.message_pool.MessagePool;
 const MessageBus = vsr.message_bus.MessageBusType(IO);
@@ -112,7 +112,6 @@ pub const Runner = struct {
     pub fn init(
         self: *Runner,
         allocator: std.mem.Allocator,
-        io_std: std.Io,
         time: Time,
         options: struct {
             /// TigerBeetle cluster ID.
@@ -247,7 +246,7 @@ pub const Runner = struct {
             .flush_timeout_ticks = @divExact(30 * std.time.ms_per_s, constants.tick_ms),
         };
 
-        self.io = try IO.init(io_std, 32, 0);
+        self.io = try IO.init(32, 0, null);
         errdefer self.io.deinit();
 
         self.message_pool = try MessagePool.init(allocator, .client);
@@ -258,7 +257,7 @@ pub const Runner = struct {
             time,
             &self.message_pool,
             .{
-                .id = stdx.crypto_u128(io_std),
+                .id = self.io.crypto_random_int(u128),
                 .cluster = options.cluster_id,
                 .replica_count = @intCast(options.addresses.len),
                 .aof_recovery = false,
@@ -1501,8 +1500,8 @@ const fixtures = @import("../testing/fixtures.zig");
 test "amqp: RateLimit" {
     // Simulated clock with 300ms resolution,
     // to force an uneven ratio of 3.333 requests per second.
-    const resolution: u64 = 300 * std.time.ns_per_ms;
-    var time_sim = fixtures.init_time(.{ .resolution = resolution });
+    const tick_duration: stdx.Duration = .{ .ns = 300 * std.time.ns_per_ms };
+    var time_sim = fixtures.init_time(.{ .tick_duration = tick_duration });
     const time = time_sim.interface();
     var rate_limit = RateLimit.init(
         time,
@@ -1523,7 +1522,7 @@ test "amqp: RateLimit" {
         .ok => testing.expect(false),
         .wait => |duration| testing.expectEqual(
             // 3 requests in 600ms, needs to wait 400ms.
-            std.time.ns_per_s - (2 * resolution),
+            std.time.ns_per_s - (2 * tick_duration.ns),
             duration.ns,
         ),
     };
@@ -1533,7 +1532,7 @@ test "amqp: RateLimit" {
         .ok => testing.expect(false),
         .wait => |duration| testing.expectEqual(
             // 3 requests in 900ms, needs to wait 100ms.
-            std.time.ns_per_s - (3 * resolution),
+            std.time.ns_per_s - (3 * tick_duration.ns),
             duration.ns,
         ),
     };

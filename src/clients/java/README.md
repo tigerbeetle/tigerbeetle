@@ -103,11 +103,8 @@ This document is primarily a reference guide to
 the client. Below are various sample projects demonstrating
 features of TigerBeetle.
 
-* [Basic](/src/clients/java/samples/basic/): Create two accounts and transfer an amount between them.
-* [Two-Phase Transfer](/src/clients/java/samples/two-phase/): Create two accounts and start a pending transfer between
-them, then post the transfer.
-* [Many Two-Phase Transfers](/src/clients/java/samples/two-phase-many/): Create two accounts and start a number of pending transfers
-between them, posting and voiding alternating transfers.
+* [Basic](/src/clients/java/samples/basic/): Shows how to move amounts between two accounts.
+* [Two-Phase Transfer](/src/clients/java/samples/two-phase/): Shows how to start a two-phase pending transfer and complete it.
 
 ## Creating a Client
 
@@ -130,16 +127,24 @@ environment variable and defaults to port `3000`.
 ```java
 String replicaAddress = System.getenv("TB_ADDRESS");
 byte[] clusterID = UInt128.asBytes(0);
-String[] replicaAddresses = new String[] {replicaAddress == null ? "3000" : replicaAddress};
+String replicaAddresses = replicaAddress == null ? "3000" : replicaAddress;
 try (var client = new Client(clusterID, replicaAddresses)) {
     // Use client
 }
 ```
 
-The following are valid addresses:
-* `3000` (interpreted as `127.0.0.1:3000`)
-* `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
-* `127.0.0.1` (interpreted as `127.0.0.1:3001`, `3001` is the default port)
+ The addresses string must contain each replica's address, separated
+ by commas (with no surrounding spaces).
+
+ **The order of addresses must correspond to the order of replicas.**
+
+ The following are valid addresses:
+ * `3000` (interpreted as `127.0.0.1:3000`)
+ * `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
+ * `127.0.0.1` (interpreted as `127.0.0.1:3001`, where `3001` is the default port)
+ * `3000,3001,3002` (interpreted as three replicas on `127.0.0.1` using different ports)
+ * `10.0.0.1:3001,10.0.0.2:3001,10.0.0.3:3002` (interpreted as three replicas on
+   different IP addresses and ports)
 
 ## Creating Accounts
 

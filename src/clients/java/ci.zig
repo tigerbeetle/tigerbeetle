@@ -1,8 +1,9 @@
 const std = @import("std");
 const log = std.log;
 const assert = std.debug.assert;
+const stdx = @import("stdx");
 
-const Shell = @import("stdx").Shell;
+const Shell = stdx.Shell;
 const TmpTigerBeetle = @import("../../testing/tmp_tigerbeetle.zig");
 
 pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
@@ -22,13 +23,13 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
     try shell.exec("mvn --batch-mode --file pom.xml --quiet formatter:validate", .{});
     try shell.exec("mvn --batch-mode --file pom.xml --quiet install", .{});
 
-    inline for (.{ "basic", "two-phase", "two-phase-many", "walkthrough" }) |sample| {
+    inline for (.{ "basic", "two-phase", "walkthrough" }) |sample| {
         log.info("testing sample '{s}'", .{sample});
 
         try shell.pushd("./samples/" ++ sample);
         defer shell.popd();
 
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io, &shell.env, .{
+        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
             .development = true,
             .prebuilt = options.tigerbeetle,
         });
@@ -55,7 +56,7 @@ pub fn validate_release_sample(shell: *Shell, gpa: std.mem.Allocator, options: s
     release: []const u8,
     tigerbeetle: []const u8,
 }) !void {
-    var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io, &shell.env, .{
+    var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
         .development = true,
         .prebuilt = options.tigerbeetle,
     });
@@ -64,7 +65,7 @@ pub fn validate_release_sample(shell: *Shell, gpa: std.mem.Allocator, options: s
 
     try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
 
-    try shell.cwd.writeFile(shell.io, .{ .sub_path = "pom.xml", .data = try shell.fmt(
+    try shell.cwd.writeFile(shell.io_std, .{ .sub_path = "pom.xml", .data = try shell.fmt(
         \\<project>
         \\  <modelVersion>4.0.0</modelVersion>
         \\  <groupId>com.tigerbeetle</groupId>
@@ -134,7 +135,7 @@ pub fn validate_release_sample(shell: *Shell, gpa: std.mem.Allocator, options: s
             log.warn("waiting for 5 minutes for the {s} version to appear in maven cental", .{
                 options.release,
             });
-            try std.Io.sleep(shell.io, .fromSeconds(5 * std.time.s_per_min), .awake);
+            stdx.IO.sleep(.minutes(5));
         }
     } else {
         shell.exec("mvn package --update-snapshots", .{}) catch |err| {
@@ -147,32 +148,18 @@ pub fn validate_release_sample(shell: *Shell, gpa: std.mem.Allocator, options: s
 }
 
 pub fn release_published_latest(shell: *Shell) ![]const u8 {
-    const url = "https://central.sonatype.com/api/internal/browse/component/versions?" ++
-        "sortField=normalizedVersion&sortDirection=desc&page=0&size=1&" ++
-        "filter=namespace%3Acom.tigerbeetle%2Cname%3Atigerbeetle-java";
+    const url =
+        "https://repo.maven.apache.org/maven2/com/tigerbeetle/tigerbeetle-java/maven-metadata.xml";
 
     const response_body = try shell.http_get(url, .{});
 
-    const MavenSearch = struct {
-        const Component = struct {
-            namespace: []const u8,
-            name: []const u8,
-            version: []const u8,
-        };
-        components: []Component,
-    };
+    assert(std.mem.indexOf(u8, response_body, "<groupId>com.tigerbeetle</groupId>") != null);
+    assert(std.mem.indexOf(u8, response_body, "<artifactId>tigerbeetle-java</artifactId>") != null);
 
-    const maven_search_results = try std.json.parseFromSliceLeaky(
-        MavenSearch,
-        shell.arena.allocator(),
-        response_body,
-        .{ .ignore_unknown_fields = true },
-    );
+    _, const release_rest = stdx.cut(response_body, "<release>") orelse
+        return error.InvalidMavenMetadata;
+    const release, _ = stdx.cut(release_rest, "</release>") orelse
+        return error.InvalidMavenMetadata;
 
-    assert(maven_search_results.components.len == 1);
-
-    assert(std.mem.eql(u8, maven_search_results.components[0].namespace, "com.tigerbeetle"));
-    assert(std.mem.eql(u8, maven_search_results.components[0].name, "tigerbeetle-java"));
-
-    return maven_search_results.components[0].version;
+    return release;
 }

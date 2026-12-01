@@ -48,6 +48,7 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
             comptime unreachable;
         };
         try generate_readmes(shell, gpa, cli_args.language);
+        try shell.exec_zig("build conformance:generate", .{});
         try run_tests(shell, gpa, .{
             .language_requested = cli_args.language,
             .tigerbeetle = tigerbeetle,
@@ -111,7 +112,7 @@ fn run_tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
 
 fn validate_release(shell: *Shell, gpa: std.mem.Allocator, language_requested: ?Language) !void {
     const tmp_dir_path = try shell.create_tmp_dir();
-    defer shell.project_root.deleteTree(shell.io, tmp_dir_path) catch {};
+    defer shell.project_root.deleteTree(shell.io_std, tmp_dir_path) catch {};
 
     try shell.pushd(tmp_dir_path);
     defer shell.popd();
@@ -164,7 +165,7 @@ fn validate_release(shell: *Shell, gpa: std.mem.Allocator, language_requested: ?
         .{ .tag_sha = tag_sha },
     );
     // Delete this as we will soon unzip a tigerbeetle binary to the same location.
-    try shell.cwd.deleteFile(shell.io, "tigerbeetle");
+    try shell.cwd.deleteFile(shell.io_std, "tigerbeetle");
 
     for (artifacts) |artifact| {
         // Zig only guarantees release builds to be deterministic.
@@ -208,13 +209,16 @@ fn validate_release(shell: *Shell, gpa: std.mem.Allocator, language_requested: ?
     assert(std.mem.indexOf(u8, version, tag) != null);
     assert(std.mem.indexOf(u8, version, "ReleaseSafe") != null);
 
-    const tigerbeetle_absolute_path = try shell.cwd.realPathFileAlloc(shell.io, "tigerbeetle", gpa);
+    const tigerbeetle_absolute_path = try shell.cwd.realPathFileAlloc(
+        shell.io_std,
+        "tigerbeetle",
+        gpa,
+    );
     defer gpa.free(tigerbeetle_absolute_path);
 
     inline for (comptime std.enums.values(Language)) |language| {
         if ((language == language_requested or language_requested == null) and
-            language != .ruby and // TODO Remove when Ruby client is published.
-            language != .rust) // Rust isn't published yet.
+            language != .rust) // TODO: Remove when we build static libs without absolute paths.
         {
             const ci = @field(LanguageCI, @tagName(language));
 
@@ -231,8 +235,8 @@ fn validate_release(shell: *Shell, gpa: std.mem.Allocator, language_requested: ?
 
     inline for (comptime std.enums.values(Language)) |language| {
         if ((language_requested == language or language_requested == null) and
-            language != .ruby and // The published tigerbeetle gem is not ours.
-            language != .rust) // Rust isn't published yet.
+            language != .rust and // The release branch samples do not yet support the rust client
+            language != .ruby) // The published tigerbeetle gem is not ours.
         {
             const ci = @field(LanguageCI, @tagName(language));
 
@@ -247,9 +251,10 @@ fn validate_release(shell: *Shell, gpa: std.mem.Allocator, language_requested: ?
     // Check all the client releases to ensure the latest published release is what it should be.
     inline for (comptime std.enums.values(Language)) |language| {
         if ((language == language_requested or language_requested == null) and
-            language != .ruby and // TODO Remove when Ruby client is published.
-            language != .rust) // Rust isn't published yet.
-        {
+            language != .rust and // TODO Remove once static linking removes full paths: https://github.com/ziglang/zig/issues/21496
+            language != .go and // TODO: Remove when 0.18.0 is released.
+            language != .ruby // TODO: Remove when 0.18.0 is released.
+        ) {
             const ci = @field(LanguageCI, @tagName(language));
             const release_published_latest = try ci.release_published_latest(shell);
 

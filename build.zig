@@ -160,6 +160,10 @@ pub fn build_with_options(
         .clients_node = b.step("clients:node", "Build Node client shared library"),
         .clients_python = b.step("clients:python", "Build Python client library"),
         .clients_ruby = b.step("clients:ruby", "Build Ruby client library"),
+        .conformance_generate = b.step(
+            "conformance:generate",
+            "Generate the list of conformance suites and cases",
+        ),
         .docs = b.step("docs", "Build docs"),
         .fuzz = b.step("fuzz", "Run non-VOPR fuzzers"),
         .fuzz_build = b.step("fuzz:build", "Build non-VOPR fuzzers"),
@@ -327,6 +331,11 @@ pub fn build_with_options(
         .mode = options.mode,
     });
 
+    const conformance_module = build_conformance(b, .{
+        .stdx_module = stdx_module,
+        .vsr_module = vsr_module,
+    });
+
     // zig build, zig build run
     build_tigerbeetle(b, .{
         .run = build_steps.run,
@@ -464,35 +473,46 @@ pub fn build_with_options(
     build_go_client(b, build_steps.clients_go, .{
         .vsr_module = vsr_module,
         .vsr_options = vsr_options,
+        .stdx_module = stdx_module,
+        .conformance_module = conformance_module,
         .tb_client_header = tb_client.header,
         .mode = options.mode,
     });
     build_java_client(b, build_steps.clients_java, .{
-        .stdx_module = stdx_module,
         .vsr_module = vsr_module,
         .vsr_options = vsr_options,
+        .stdx_module = stdx_module,
+        .conformance_module = conformance_module,
         .mode = options.mode,
     });
     build_dotnet_client(b, build_steps.clients_dotnet, .{
         .vsr_module = vsr_module,
         .vsr_options = vsr_options,
+        .stdx_module = stdx_module,
+        .conformance_module = conformance_module,
         .tb_client = tb_client,
         .mode = options.mode,
     });
     build_node_client(b, build_steps.clients_node, .{
         .vsr_module = vsr_module,
         .vsr_options = vsr_options,
+        .stdx_module = stdx_module,
+        .conformance_module = conformance_module,
         .mode = options.mode,
     });
     build_python_client(b, build_steps.clients_python, .{
         .vsr_module = vsr_module,
         .vsr_options = vsr_options,
+        .stdx_module = stdx_module,
+        .conformance_module = conformance_module,
         .tb_client = tb_client,
         .mode = options.mode,
     });
     build_ruby_client(b, build_steps.clients_ruby, .{
         .vsr_module = vsr_module,
         .vsr_options = vsr_options,
+        .stdx_module = stdx_module,
+        .conformance_module = conformance_module,
         .tb_client_header = tb_client.header,
         .tb_client = tb_client,
         .mode = options.mode,
@@ -513,11 +533,13 @@ pub fn build_with_options(
     });
 
     // zig build docs
-    build_steps.docs.dependOn(blk: {
-        const nested_build = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
-        nested_build.setCwd(b.path("./src/docs_website/"));
-        break :blk &nested_build.step;
-    });
+    if (builtin.os.tag == .linux or builtin.os.tag == .macos) {
+        build_steps.docs.dependOn(blk: {
+            const nested_build = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
+            nested_build.setCwd(b.path("./src/docs_website/"));
+            break :blk &nested_build.step;
+        });
+    }
 
     // zig build ci
     build_ci(b, build_steps.ci, .{
@@ -743,6 +765,22 @@ fn build_check(
     tigerbeetle.root_module.addImport("stdx", options.stdx_module);
     tigerbeetle.root_module.addImport("vsr", options.vsr_module);
     step_check.dependOn(&tigerbeetle.step);
+}
+
+fn build_conformance(
+    b: *std.Build,
+    options: struct {
+        stdx_module: *std.Build.Module,
+        vsr_module: *std.Build.Module,
+    },
+) *std.Build.Module {
+    const conformance_module = b.createModule(.{
+        .root_source_file = b.path("src/clients/tests/conformance_test.zig"),
+        .target = b.graph.host,
+    });
+    conformance_module.addImport("stdx", options.stdx_module);
+    conformance_module.addImport("vsr", options.vsr_module);
+    return conformance_module;
 }
 
 fn build_tigerbeetle(
@@ -1049,8 +1087,8 @@ fn build_test(
     if (options.ci and @TypeOf(abi_builder) == *const TigerBeetleABI) {
         const language_matrix: []const []const u8 = &.{
             "dotnet@8.0",
-            "go@1.21",
-            "rust@1.71",
+            "go@1.26",
+            "rust@1.63",
             "java@temurin-11",
             "node@18.0",
             "python@3.10",
@@ -1072,7 +1110,7 @@ fn build_test(
                 const script_run = std.Build.Step.Run.create(b, step_name);
 
                 const tools = comptime if (std.mem.eql(u8, language, "java"))
-                    .{"maven@3.5"}
+                    .{"maven@3.5.0"}
                 else
                     .{};
                 script_run.addArgs(&(.{ "mise", "exec", language_version } ++ tools ++ .{"--"}));
@@ -1708,6 +1746,71 @@ fn build_tb_client(
     };
 }
 
+/// Builds a static library by first building an object, then archiving it with `zig ar`. This is
+/// useful where (1) we don't want the build machine's full cache path in the archive (see
+/// https://github.com/ziglang/zig/issues/18830), e.g., for byte-by-byte reproducible client builds,
+/// and (2) to align 8-byte align Mach-O members (Apple's ld rejects them in newer versions).
+///
+/// `zig ar` uses basenames instead of full paths, aligns it, and `D` zeroes timestamps/uids/modes.
+///
+/// TODO(Zig): Alignment (2) is fixed in zig 17, so we can remove this part once upgraded.
+fn build_static_library(
+    b: *std.Build,
+    name: []const u8,
+    root_module: *std.Build.Module,
+) struct {
+    object: *std.Build.Step.Compile,
+    archive_path: std.Build.LazyPath,
+    archive_name: []const u8,
+} {
+    const object = b.addObject(.{ .name = name, .root_module = root_module });
+    object.root_module.link_libc = true;
+    object.pie = true;
+
+    // We can't seem to put compiler_rt into an object (`-fcompiler-rt` with build-obj fails),
+    // so build it as its own object like Zig does internally. Maybe related:
+    // https://github.com/ziglang/zig/issues/7264
+    const compiler_rt = b.addObject(.{ .name = "compiler_rt", .root_module = b.createModule(.{
+        .root_source_file = .{ .cwd_relative = b.pathJoin(&.{
+            b.graph.zig_lib_directory.path.?,
+            "compiler_rt.zig",
+        }) },
+        .target = object.root_module.resolved_target,
+        .optimize = object.root_module.optimize,
+        .strip = true,
+        .stack_protector = false,
+        .pic = true,
+    }) });
+    compiler_rt.root_module.no_builtin = true;
+
+    const os = object.rootModuleTarget().os.tag;
+    const archive_name = switch (os) {
+        .windows => b.fmt("{s}.lib", .{name}),
+        else => b.fmt("lib{s}.a", .{name}),
+    };
+    // Note: zig_ar operations and modifiers are single-letter, so we cannot use long forms there.
+    // - r (operation): replace or insert files into the archive
+    // - c (modifier): do not warn that the archive had to be created (we're creating one!)
+    // - s (modifier): create an archive index
+    // - D (modifier): use zero for timestamps and modes (important for reproducibility)
+    // Besides `D`, the actual effects we want are all inherent to zig ar (no paths, alignment).
+    const zig_ar = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", "rcsD", switch (os) {
+        .macos => "--format=darwin",
+        .windows => "--format=coff",
+        else => "--format=gnu",
+    } });
+    const archive_path = zig_ar.addOutputFileArg(archive_name);
+
+    zig_ar.addFileArg(object.getEmittedBin());
+    zig_ar.addFileArg(compiler_rt.getEmittedBin());
+
+    return .{
+        .object = object,
+        .archive_path = archive_path,
+        .archive_name = archive_name,
+    };
+}
+
 fn build_rust_client(
     b: *std.Build,
     step_clients_rust: *std.Build.Step,
@@ -1738,24 +1841,17 @@ fn build_rust_client(
             .root_source_file = b.path("src/tigerbeetle/libtb_client.zig"),
             .target = resolved_target,
             .optimize = options.mode,
+            .stack_protector = false,
         });
         root_module.addImport("vsr", options.vsr_module);
         root_module.addOptions("vsr_options", options.vsr_options);
         if (options.mode == .ReleaseSafe) strip_root_module(root_module);
 
-        const static_lib = b.addLibrary(.{
-            .name = "tb_client",
-            .linkage = .static,
-            .root_module = root_module,
-        });
-        static_lib.bundle_compiler_rt = true;
-        static_lib.pie = true;
-        static_lib.root_module.link_libc = true;
-
-        client_files.addCopyFileToSource(static_lib.getEmittedBin(), b.pathJoin(&.{
+        const archive = build_static_library(b, "tb_client", root_module);
+        client_files.addCopyFileToSource(archive.archive_path, b.pathJoin(&.{
             "src/clients/rust/assets/lib",
             platform.target(),
-            static_lib.out_filename,
+            archive.archive_name,
         }));
     }
 
@@ -1782,6 +1878,8 @@ fn build_go_client(
     options: struct {
         vsr_module: *std.Build.Module,
         vsr_options: *std.Build.Step.Options,
+        stdx_module: *std.Build.Module,
+        conformance_module: *std.Build.Module,
         tb_client_header: std.Build.LazyPath,
         mode: std.builtin.OptimizeMode,
     },
@@ -1791,6 +1889,21 @@ fn build_go_client(
         .from = options.tb_client_header,
         .path = "./src/clients/go/native/tb_client.h",
     });
+
+    const go_conformance_generator = b.addExecutable(.{
+        .name = "go_conformance",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/clients/go/go_conformance.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    go_conformance_generator.root_module.addImport("stdx", options.stdx_module);
+    go_conformance_generator.root_module.addImport("conformance", options.conformance_module);
+    const conformance_tests = Generated.file(b, .{
+        .generator = go_conformance_generator,
+        .path = "./src/clients/go/conformance_test.go",
+    });
+    step_clients_go.dependOn(&conformance_tests.step);
 
     const go_bindings_generator = b.addExecutable(.{
         .name = "go_bindings",
@@ -1828,26 +1941,19 @@ fn build_go_client(
         root_module.addOptions("vsr_options", options.vsr_options);
         if (options.mode == .ReleaseSafe) strip_root_module(root_module);
 
-        const lib = b.addLibrary(.{
-            .name = "tb_client",
-            .linkage = .static,
-            .root_module = root_module,
-        });
-        lib.root_module.link_libc = true;
-        lib.pie = true;
-        lib.bundle_compiler_rt = true;
-        lib.step.dependOn(&bindings.step);
+        const archive = build_static_library(b, "tb_client", root_module);
+        archive.object.step.dependOn(&bindings.step);
 
         const file_name: []const u8, const extension: []const u8 = cut: {
-            assert(std.mem.count(u8, lib.out_lib_filename, ".") == 1);
-            var it = std.mem.splitScalar(u8, lib.out_lib_filename, '.');
+            assert(std.mem.count(u8, archive.archive_name, ".") == 1);
+            var it = std.mem.splitScalar(u8, archive.archive_name, '.');
             defer assert(it.next() == null);
 
             break :cut .{ it.next().?, it.next().? };
         };
 
         client_files.addCopyFileToSource(
-            lib.getEmittedBin(),
+            archive.archive_path,
             b.fmt("src/clients/go/native/{s}_{s}.{s}", .{
                 file_name,
                 platform.go_target(),
@@ -1861,12 +1967,28 @@ fn build_java_client(
     b: *std.Build,
     step_clients_java: *std.Build.Step,
     options: struct {
-        stdx_module: *std.Build.Module,
         vsr_module: *std.Build.Module,
         vsr_options: *std.Build.Step.Options,
+        stdx_module: *std.Build.Module,
+        conformance_module: *std.Build.Module,
         mode: std.builtin.OptimizeMode,
     },
 ) void {
+    const java_conformance_generator = b.addExecutable(.{
+        .name = "java_conformance",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/clients/java/java_conformance.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    java_conformance_generator.root_module.addImport("stdx", options.stdx_module);
+    java_conformance_generator.root_module.addImport("conformance", options.conformance_module);
+    const conformance_tests = Generated.file(b, .{
+        .generator = java_conformance_generator,
+        .path = "./src/clients/java/src/test/java/com/tigerbeetle/ConformanceTest.java",
+    });
+    step_clients_java.dependOn(&conformance_tests.step);
+
     const java_bindings_generator = b.addExecutable(.{
         .name = "java_bindings",
         .root_module = b.createModule(.{
@@ -1923,10 +2045,27 @@ fn build_dotnet_client(
     options: struct {
         vsr_module: *std.Build.Module,
         vsr_options: *std.Build.Step.Options,
+        stdx_module: *std.Build.Module,
+        conformance_module: *std.Build.Module,
         tb_client: TBClientPrebuilt,
         mode: std.builtin.OptimizeMode,
     },
 ) void {
+    const dotnet_conformance_generator = b.addExecutable(.{
+        .name = "dotnet_conformance",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/clients/dotnet/dotnet_conformance.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    dotnet_conformance_generator.root_module.addImport("stdx", options.stdx_module);
+    dotnet_conformance_generator.root_module.addImport("conformance", options.conformance_module);
+    const conformance_tests = Generated.file(b, .{
+        .generator = dotnet_conformance_generator,
+        .path = "./src/clients/dotnet/TigerBeetle.Tests/ConformanceTests.cs",
+    });
+    step_clients_dotnet.dependOn(&conformance_tests.step);
+
     const dotnet_bindings_generator = b.addExecutable(.{
         .name = "dotnet_bindings",
         .root_module = b.createModule(.{
@@ -1960,9 +2099,26 @@ fn build_node_client(
     options: struct {
         vsr_module: *std.Build.Module,
         vsr_options: *std.Build.Step.Options,
+        stdx_module: *std.Build.Module,
+        conformance_module: *std.Build.Module,
         mode: std.builtin.OptimizeMode,
     },
 ) void {
+    const node_conformance_generator = b.addExecutable(.{
+        .name = "node_conformance",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/clients/node/node_conformance.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    node_conformance_generator.root_module.addImport("stdx", options.stdx_module);
+    node_conformance_generator.root_module.addImport("conformance", options.conformance_module);
+    const conformance_tests = Generated.file(b, .{
+        .generator = node_conformance_generator,
+        .path = "./src/clients/node/src/conformance_test.ts",
+    });
+    step_clients_node.dependOn(&conformance_tests.step);
+
     const node_bindings_generator = b.addExecutable(.{
         .name = "node_bindings",
         .root_module = b.createModule(.{
@@ -2070,10 +2226,30 @@ fn build_python_client(
     options: struct {
         vsr_module: *std.Build.Module,
         vsr_options: *std.Build.Step.Options,
+        stdx_module: *std.Build.Module,
+        conformance_module: *std.Build.Module,
         tb_client: TBClientPrebuilt,
         mode: std.builtin.OptimizeMode,
     },
 ) void {
+    const python_conformance_generator = b.addExecutable(.{
+        .name = "python_conformance",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/clients/python/python_conformance.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    python_conformance_generator.root_module.addImport("stdx", options.stdx_module);
+    python_conformance_generator.root_module.addImport(
+        "conformance",
+        options.conformance_module,
+    );
+    const conformance_tests = Generated.file(b, .{
+        .generator = python_conformance_generator,
+        .path = "./src/clients/python/tests/test_conformance.py",
+    });
+    step_clients_python.dependOn(&conformance_tests.step);
+
     const python_bindings_generator = b.addExecutable(.{
         .name = "python_bindings",
         .root_module = b.createModule(.{
@@ -2106,11 +2282,28 @@ fn build_ruby_client(
     options: struct {
         vsr_module: *std.Build.Module,
         vsr_options: *std.Build.Step.Options,
+        stdx_module: *std.Build.Module,
+        conformance_module: *std.Build.Module,
         tb_client_header: std.Build.LazyPath,
         tb_client: TBClientPrebuilt,
         mode: std.builtin.OptimizeMode,
     },
 ) void {
+    const ruby_conformance_generator = b.addExecutable(.{
+        .name = "ruby_conformance",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/clients/ruby/ruby_conformance.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    ruby_conformance_generator.root_module.addImport("stdx", options.stdx_module);
+    ruby_conformance_generator.root_module.addImport("conformance", options.conformance_module);
+    const conformance_tests = Generated.file(b, .{
+        .generator = ruby_conformance_generator,
+        .path = "./src/clients/ruby/tests/integration/test_conformance.rb",
+    });
+    step_clients_ruby.dependOn(&conformance_tests.step);
+
     // Ruby bindings for flags, structs, etc.
     step_clients_ruby.dependOn(&build_ruby_client_generate(b, .ruby, .{
         .path = "./src/clients/ruby/src/tigerbeetle/bindings.rb",

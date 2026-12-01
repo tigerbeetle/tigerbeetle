@@ -33,10 +33,10 @@ test "valid tb_client.h" {
 
         .{ u128, "tb_uint128_t" },
         .{ exports.tb_client_t, "tb_client_t" },
-        .{ exports.tb_packet_t, "tb_packet_t" },
+        .{ exports.tb_batch_t, "tb_batch_t" },
         .{ exports.tb_init_status, "TB_INIT_STATUS" },
         .{ exports.tb_client_status, "TB_CLIENT_STATUS" },
-        .{ exports.tb_packet_status, "TB_PACKET_STATUS" },
+        .{ exports.tb_batch_status, "TB_BATCH_STATUS" },
         .{ exports.tb_operation, "TB_OPERATION" },
         .{ exports.tb_register_log_callback_status, "TB_REGISTER_LOG_CALLBACK_STATUS" },
         .{ exports.tb_log_level, "TB_LOG_LEVEL" },
@@ -63,7 +63,7 @@ test "valid tb_client.h" {
                 // Compare the enum int values in C to the enum int values in Zig.
                 for (std.meta.fields(ty)) |field| {
                     if (std.mem.startsWith(u8, field.name, "deprecated_")) continue;
-                    const c_enum_field = stdx.to_case(to_snakecase(field.name), .UPPER_CASE);
+                    const c_enum_field = stdx.to_case(to_snakecase(field.name), .upper_case);
                     const c_value = @field(c, c_enum_prefix ++ c_enum_field);
 
                     const zig_value = @intFromEnum(@field(ty, field.name));
@@ -81,7 +81,7 @@ test "valid tb_client.h" {
                         if (!std.mem.eql(u8, field.name, "padding")) {
                             // Get the bit value in the C enum.
                             const c_enum_field =
-                                stdx.to_case(to_snakecase(field.name), .UPPER_CASE);
+                                stdx.to_case(to_snakecase(field.name), .upper_case);
                             const c_value = @field(c, c_enum_prefix ++ c_enum_field);
 
                             // Compare the bit value to the packed struct's field.

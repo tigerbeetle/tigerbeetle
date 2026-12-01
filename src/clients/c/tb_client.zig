@@ -3,7 +3,8 @@ const std = @import("std");
 pub const vsr = @import("../../vsr.zig");
 pub const exports = @import("tb_client_exports.zig");
 
-const MessageBus = @import("../../message_bus.zig").MessageBusType(@import("../../io.zig").IO);
+const IO = vsr.ClientIO;
+const MessageBus = @import("../../message_bus.zig").MessageBusType(IO);
 
 pub const InitError = @import("tb_client/context.zig").InitError;
 pub const InitParameters = @import("tb_client/context.zig").InitParameters;
@@ -11,8 +12,8 @@ pub const ClientError = @import("tb_client/context.zig").ClientError;
 pub const ClientInterface = @import("tb_client/context.zig").ClientInterface;
 pub const CompletionError = @import("tb_client/context.zig").CompletionError;
 pub const CompletionCallback = @import("tb_client/context.zig").CompletionCallback;
-pub const Packet = @import("tb_client/packet.zig").Packet.Extern;
-pub const PacketStatus = @import("tb_client/packet.zig").Packet.Status;
+pub const Batch = @import("tb_client/batch.zig").Batch.Extern;
+pub const BatchStatus = @import("tb_client/batch.zig").Batch.Status;
 pub const Operation = vsr.tigerbeetle.Operation;
 
 /// Creates the `tb_client` context for the accounting state machine.

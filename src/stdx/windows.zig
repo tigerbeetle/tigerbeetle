@@ -1,10 +1,5 @@
 const std = @import("std");
 const windows = std.os.windows;
-const assert = std.debug.assert;
-
-pub extern "kernel32" fn GetSystemTimePreciseAsFileTime(
-    lpFileTime: *windows.FILETIME,
-) callconv(.winapi) void;
 
 pub extern "kernel32" fn GetCommandLineW() callconv(.winapi) windows.LPWSTR;
 
@@ -59,12 +54,14 @@ pub const DWORD = windows.DWORD;
 pub const GUID = windows.GUID;
 pub const HANDLE = windows.HANDLE;
 pub const IO_STATUS_BLOCK = windows.IO_STATUS_BLOCK;
+pub const IOCTL = windows.IOCTL;
 pub const INVALID_HANDLE_VALUE = windows.INVALID_HANDLE_VALUE;
 pub const OBJECT = windows.OBJECT;
 pub const ULONG = windows.ULONG;
 pub const UNICODE_STRING = windows.UNICODE_STRING;
 pub const CloseHandle = windows.CloseHandle;
 pub const GetLastError = windows.GetLastError;
+pub const crypt32 = windows.crypt32;
 pub const ntdll = windows.ntdll;
 pub const unexpectedError = windows.unexpectedError;
 pub const unexpectedStatus = windows.unexpectedStatus;
@@ -448,18 +445,6 @@ pub fn SetFileCompletionNotificationModes(handle: windows.HANDLE, flags: windows
             else => |err| unexpectedError(err),
         };
     }
-}
-
-pub fn QueryPerformanceFrequency() u64 {
-    var result: windows.LARGE_INTEGER = undefined;
-    assert(windows.ntdll.RtlQueryPerformanceFrequency(&result) != FALSE);
-    return @bitCast(result);
-}
-
-pub fn QueryPerformanceCounter() u64 {
-    var result: windows.LARGE_INTEGER = undefined;
-    assert(windows.ntdll.RtlQueryPerformanceCounter(&result) != FALSE);
-    return @bitCast(result);
 }
 
 /// Unlike `unexpectedError`, doesn't format the error code as a `Win32Error` tag name, which

@@ -34,20 +34,19 @@ pub const replica: u8 = 0;
 pub const replica_count: u8 = 6;
 
 pub fn init_time(options: struct {
-    resolution: u64 = constants.tick_ms * std.time.ns_per_ms,
+    tick_duration: stdx.Duration = .{ .ns = constants.tick_ms * std.time.ns_per_ms },
     offset_type: TimeSim.OffsetType = .linear,
     offset_coefficient_A: i64 = 0,
     offset_coefficient_B: i64 = 0,
     offset_coefficient_C: u32 = 0,
 }) TimeSim {
-    const result: TimeSim = .{
-        .resolution = options.resolution,
+    return .init(.{
+        .tick_duration = options.tick_duration,
         .offset_type = options.offset_type,
         .offset_coefficient_A = options.offset_coefficient_A,
         .offset_coefficient_B = options.offset_coefficient_B,
         .offset_coefficient_C = options.offset_coefficient_C,
-    };
-    return result;
+    });
 }
 
 pub fn init_tracer(gpa: std.mem.Allocator, init: Time, options: struct {
@@ -71,8 +70,8 @@ pub fn storage_format(
         release: vsr.Release = vsr.Release.minimum,
     },
 ) !void {
-    assert(storage.reads.count() == 0);
-    assert(storage.writes.count() == 0);
+    assert(storage.reads.items.len == 0);
+    assert(storage.writes.items.len == 0);
 
     var superblock = try init_superblock(gpa, storage, .{});
     defer superblock.deinit(gpa);
@@ -99,8 +98,8 @@ pub fn storage_format(
         if (context.done) break;
         storage.run();
     } else @panic("superblock format loop stuck");
-    assert(storage.reads.count() == 0);
-    assert(storage.writes.count() == 0);
+    assert(storage.reads.items.len == 0);
+    assert(storage.writes.items.len == 0);
 }
 
 pub fn init_superblock(gpa: std.mem.Allocator, storage: *Storage, options: struct {
@@ -130,10 +129,10 @@ pub fn init_grid(gpa: std.mem.Allocator, trace: *Tracer, superblock: *SuperBlock
 
 pub fn open_superblock(superblock: *SuperBlock) void {
     const storage: *Storage = superblock.storage;
-    assert(storage.reads.count() == 0);
-    assert(storage.writes.count() == 0);
-    defer assert(storage.reads.count() == 0);
-    defer assert(storage.writes.count() == 0);
+    assert(storage.reads.items.len == 0);
+    assert(storage.writes.items.len == 0);
+    defer assert(storage.reads.items.len == 0);
+    defer assert(storage.writes.items.len == 0);
 
     const Context = struct {
         superblock_context: SuperBlock.Context = undefined,
@@ -157,10 +156,10 @@ pub fn open_superblock(superblock: *SuperBlock) void {
 
 pub fn open_grid(grid: *Grid) void {
     const storage: *Storage = grid.superblock.storage;
-    assert(storage.reads.count() == 0);
-    assert(storage.writes.count() == 0);
-    defer assert(storage.reads.count() == 0);
-    defer assert(storage.writes.count() == 0);
+    assert(storage.reads.items.len == 0);
+    assert(storage.writes.items.len == 0);
+    defer assert(storage.reads.items.len == 0);
+    defer assert(storage.writes.items.len == 0);
 
     const Context = struct {
         pending: bool = false,

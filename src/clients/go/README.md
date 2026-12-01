@@ -12,7 +12,7 @@ this repo and subdirectory.
 
 Linux >= 5.6 is the only production environment we
 support. But for ease of development we also support macOS and Windows.
-* Go >= 1.21
+* Go >= 1.26
 
 **Additionally on Windows**: you must install [Zig
 0.16.0](https://ziglang.org/download/#release-0.16.0) and set the
@@ -64,11 +64,8 @@ This document is primarily a reference guide to
 the client. Below are various sample projects demonstrating
 features of TigerBeetle.
 
-* [Basic](/src/clients/go/samples/basic/): Create two accounts and transfer an amount between them.
-* [Two-Phase Transfer](/src/clients/go/samples/two-phase/): Create two accounts and start a pending transfer between
-them, then post the transfer.
-* [Many Two-Phase Transfers](/src/clients/go/samples/two-phase-many/): Create two accounts and start a number of pending transfers
-between them, posting and voiding alternating transfers.
+* [Basic](/src/clients/go/samples/basic/): Shows how to move amounts between two accounts.
+* [Two-Phase Transfer](/src/clients/go/samples/two-phase/): Shows how to start a two-phase pending transfer and complete it.
 
 ## Creating a Client
 
@@ -93,7 +90,7 @@ tbAddress := os.Getenv("TB_ADDRESS")
 if len(tbAddress) == 0 {
 	tbAddress = "3000"
 }
-client, err := NewClient(ToUint128(0), []string{tbAddress})
+client, err := NewClient(ToUint128(0), tbAddress)
 if err != nil {
 	log.Printf("Error creating client: %s", err)
 	return
@@ -101,10 +98,18 @@ if err != nil {
 defer client.Close()
 ```
 
-The following are valid addresses:
-* `3000` (interpreted as `127.0.0.1:3000`)
-* `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
-* `127.0.0.1` (interpreted as `127.0.0.1:3001`, `3001` is the default port)
+ The addresses string must contain each replica's address, separated
+ by commas (with no surrounding spaces).
+
+ **The order of addresses must correspond to the order of replicas.**
+
+ The following are valid addresses:
+ * `3000` (interpreted as `127.0.0.1:3000`)
+ * `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
+ * `127.0.0.1` (interpreted as `127.0.0.1:3001`, where `3001` is the default port)
+ * `3000,3001,3002` (interpreted as three replicas on `127.0.0.1` using different ports)
+ * `10.0.0.1:3001,10.0.0.2:3001,10.0.0.3:3002` (interpreted as three replicas on
+   different IP addresses and ports)
 
 ## Creating Accounts
 

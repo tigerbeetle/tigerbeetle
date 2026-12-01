@@ -45,7 +45,7 @@ pub fn test_freshness(
         .{ docs.test_source_path, docs.test_file_name, docs.extension },
     );
     const walkthrough = try shell.cwd.readFileAlloc(
-        shell.io,
+        shell.io_std,
         walkthrough_path,
         arena.allocator(),
         .limited(1 * MiB),
@@ -189,10 +189,18 @@ fn readme_root(ctx: *Context) !void {
         ctx.paragraph(ctx.docs.client_object_documentation);
 
         ctx.paragraph(
-            \\The following are valid addresses:
-            \\* `3000` (interpreted as `127.0.0.1:3000`)
-            \\* `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
-            \\* `127.0.0.1` (interpreted as `127.0.0.1:3001`, `3001` is the default port)
+            \\ The addresses string must contain each replica's address, separated
+            \\ by commas (with no surrounding spaces).
+            \\
+            \\ **The order of addresses must correspond to the order of replicas.**
+            \\
+            \\ The following are valid addresses:
+            \\ * `3000` (interpreted as `127.0.0.1:3000`)
+            \\ * `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
+            \\ * `127.0.0.1` (interpreted as `127.0.0.1:3001`, where `3001` is the default port)
+            \\ * `3000,3001,3002` (interpreted as three replicas on `127.0.0.1` using different ports)
+            \\ * `10.0.0.1:3001,10.0.0.2:3001,10.0.0.3:3002` (interpreted as three replicas on
+            \\   different IP addresses and ports)
         );
     }
 

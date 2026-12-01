@@ -50,8 +50,8 @@ const type_mappings = [_]TypeMapping{
         ,
     },
     .{
-        .source = exports.tb_packet_t,
-        .name = "tb_packet_t",
+        .source = exports.tb_batch_t,
+        .name = "tb_batch_t",
         .comment =
         \\// Struct containing the state of a request submitted through the client.
         \\// This struct must be "pinned" (not copyable or movable), as its address
@@ -59,15 +59,9 @@ const type_mappings = [_]TypeMapping{
         ,
     },
     .{ .source = exports.tb_operation, .name = "Operation", .target = .operation },
-    .{ .source = exports.tb_packet_status, .name = "TB_PACKET_STATUS", .target = .enum_manual },
+    .{ .source = exports.tb_batch_status, .name = "TB_BATCH_STATUS", .target = .enum_manual },
     .{ .source = exports.tb_init_status, .name = "TB_INIT_STATUS", .target = .enum_manual },
     .{ .source = exports.tb_client_status, .name = "TB_CLIENT_STATUS", .target = .enum_manual },
-    .{
-        .source = exports.tb_register_log_callback_status,
-        .name = "TB_REGISTER_LOG_CALLBACK_STATUS",
-        .target = .enum_manual,
-    },
-    .{ .source = exports.tb_log_level, .name = "TB_LOG_LEVEL", .target = .enum_manual },
 };
 
 fn resolve_rust_type(comptime Type: type) []const u8 {
@@ -175,7 +169,7 @@ fn emit_bitflags(
             if (skip) continue;
 
             assert(field.type == bool);
-            const field_name = stdx.to_case(field.name, .PascalCase);
+            const field_name = stdx.to_case(field.name, .pascal_case);
             try writer.print("    pub const {s}: {s} = {s}(1 << {});\n", .{
                 field_name,
                 rust_name,
@@ -215,7 +209,7 @@ fn emit_enum_direct(
     try writer.print("pub enum {s} {{\n", .{rust_name});
     inline for (type_info.fields) |field| {
         if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
-        const field_name = stdx.to_case(field.name, .PascalCase);
+        const field_name = stdx.to_case(field.name, .pascal_case);
         const int_value = @intFromEnum(@field(Type, field.name));
         const int_fmt = if (int_value == std.math.maxInt(@TypeOf(int_value))) "0x{X}" else "{}";
         try writer.print("    {s} = " ++ int_fmt ++ ",\n", .{ field_name, int_value });
@@ -231,7 +225,7 @@ fn emit_enum_direct(
         , .{ backing_type_text, rust_name });
         inline for (type_info.fields) |field| {
             if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
-            const field_name = stdx.to_case(field.name, .PascalCase);
+            const field_name = stdx.to_case(field.name, .pascal_case);
             const int_value = @intFromEnum(@field(Type, field.name));
             const int_fmt = if (int_value == std.math.maxInt(@TypeOf(int_value))) "0x{X}" else "{}";
             try writer.print("            " ++ int_fmt ++ " => {s}::{s},\n", .{
@@ -268,7 +262,7 @@ fn emit_enum_direct(
         , .{ .enum_name = rust_name });
         inline for (type_info.fields) |field| {
             if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
-            const field_name = stdx.to_case(field.name, .PascalCase);
+            const field_name = stdx.to_case(field.name, .pascal_case);
             try writer.print(
                 "             Self::{[field_name]s} => f.write_str(\"{[field_name]s}\"),\n",
                 .{ .field_name = field_name },
@@ -300,7 +294,7 @@ fn emit_enum_manual(
     inline for (type_info.fields) |field| {
         if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
 
-        const field_name = stdx.to_case(field.name, .UPPER_CASE);
+        const field_name = stdx.to_case(field.name, .upper_case);
         const int_value = @intFromEnum(@field(Type, field.name));
         try writer.print("pub const {s}_{s}_{s}: {s} = {s};\n", .{
             rust_name,
@@ -391,7 +385,7 @@ fn emit_operations(
         if (skip) continue;
 
         const op_enum = @field(Operation, field.name);
-        const op_name = stdx.to_case(field.name, .PascalCase);
+        const op_name = stdx.to_case(field.name, .pascal_case);
 
         try writer.print("pub(crate) struct {s};\n", .{op_name});
         try writer.print(
@@ -502,7 +496,7 @@ pub fn main(init: std.process.Init) !void {
         \\
         \\extern "C" {{
         \\    // Initialize a new TigerBeetle client which connects to the addresses provided and
-        \\    // completes submitted packets by invoking the callback with the given context.
+        \\    // completes submitted batches by invoking the callback with the given context.
         \\    pub fn tb_client_init(
         \\        client_out: *mut tb_client_t,
         \\        // 128-bit unsigned integer represented as a 16-byte little-endian array.
@@ -513,7 +507,7 @@ pub fn main(init: std.process.Init) !void {
         \\        completion_callback: ::std::option::Option<
         \\            unsafe extern "C" fn(
         \\                arg1: usize,
-        \\                arg3: *mut tb_packet_t,
+        \\                arg3: *mut tb_batch_t,
         \\                arg4: u64,
         \\                arg5: *const u8,
         \\                arg6: u32,
@@ -527,32 +521,20 @@ pub fn main(init: std.process.Init) !void {
         \\        completion_ctx_out: *mut usize,
         \\    ) -> TB_CLIENT_STATUS;
         \\
-        \\    // Submit a packet with its operation, data, and data_size fields set.
+        \\    // Submit a batch with its operation, data, and data_size fields set.
         \\    // Once completed, `on_completion` will be invoked with `on_completion_ctx` and the given
-        \\    // packet on the `tb_client` thread (separate from caller's thread).
+        \\    // batch on the `tb_client` thread (separate from caller's thread).
         \\    pub fn tb_client_submit(
         \\        client: *mut tb_client_t,
-        \\        packet: *mut tb_packet_t,
+        \\        batch: *mut tb_batch_t,
         \\    ) -> TB_CLIENT_STATUS;
         \\
-        \\    // Closes the client, causing any previously submitted packets to be completed with
-        \\    // `TB_PACKET_CLIENT_CLOSED` before freeing any allocated client resources from init.
+        \\    // Closes the client, causing any previously submitted batches to be completed with
+        \\    // `TB_BATCH_CLIENT_CLOSED` before freeing any allocated client resources from init.
         \\    // It is undefined behavior to use any functions on the client once deinit is called.
         \\    pub fn tb_client_deinit(
         \\        client: *mut tb_client_t,
         \\    ) -> TB_CLIENT_STATUS;
-        \\
-        \\    // Registers or unregisters the application log callback.
-        \\    pub fn register_log_callback(
-        \\        callback: ::std::option::Option<
-        \\            unsafe extern "C" fn(
-        \\                TB_LOG_LEVEL,
-        \\                *const u8,
-        \\                u32,
-        \\            ),
-        \\        >,
-        \\        debug: bool,
-        \\    ) -> TB_REGISTER_LOG_CALLBACK_STATUS;
         \\}}
     , .{});
 

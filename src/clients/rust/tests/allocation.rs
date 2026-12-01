@@ -1,7 +1,9 @@
-use futures::executor::block_on;
 use std::cell::RefCell;
 
 use tigerbeetle as tb;
+
+mod executor;
+use executor::block_on;
 
 mod test_db;
 pub use test_db::*;
@@ -74,7 +76,7 @@ unsafe impl std::alloc::GlobalAlloc for TrackingAllocator {
 #[test]
 fn payload_independent_allocations() -> Result<()> {
     let batch_single = measure_allocations(1)?;
-    let batch_full = measure_allocations(8189)?;
+    let batch_full = measure_allocations(128)?;
 
     assert_eq!(batch_single.count_alloc, batch_full.count_alloc);
     assert_eq!(batch_single.bytes_alloc, batch_full.bytes_alloc);
@@ -82,6 +84,9 @@ fn payload_independent_allocations() -> Result<()> {
     Ok(())
 }
 
+// `std::sync::Mutex` allocates on first lock on macOS, and this is unlikely to change.
+// We therefore exclude this test. See https://github.com/rust-lang/rust/issues/131005.
+#[cfg_attr(target_os = "macos", ignore)]
 #[test]
 fn zero_allocation_usage() -> Result<()> {
     let (client, _guard) = test_client()?;
