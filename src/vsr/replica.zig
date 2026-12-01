@@ -11426,7 +11426,7 @@ pub fn ReplicaType(
             }));
         }
 
-        fn pulse_enabled(self: *Replica) bool {
+        fn pulse_enabled(self: *const Replica) bool {
             assert(self.status == .normal);
             assert(self.primary());
             assert(!self.pipeline.queue.full());
