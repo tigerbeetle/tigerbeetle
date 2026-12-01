@@ -1214,6 +1214,12 @@ pub fn StateMachineType(comptime Storage: type) type {
         pub fn pulse_needed(self: *const StateMachine, timestamp: u64) bool {
             assert(!self.aof_recovery);
             assert(self.pulse.action == .idle);
+            assert(TimestampRange.valid(timestamp));
+
+            // The replica checks whether a pulse is needed
+            // before advancing `prepare_timestamp`.
+            assert(self.prepare_timestamp <= timestamp);
+
             return self.pulse.expire_pending_transfers.pulse_needed(timestamp);
         }
 
@@ -2506,9 +2512,9 @@ pub fn StateMachineType(comptime Storage: type) type {
             assert(self.scan_lookup_buffer_offset == 0);
             assert(self.scan_lookup_results.items.len == 0);
             assert(self.forest.scan_buffer_pool.scan_buffer_used == 0);
-            assert(TimestampRange.valid(self.prefetch_timestamp));
 
-            if (self.pulse.expire_pending_transfers.pulse_needed(self.prefetch_timestamp)) {
+            const expires_at_max = self.pulse.expire_pending_transfers.prefetch_expires_at_max();
+            if (self.pulse.expire_pending_transfers.pulse_needed(expires_at_max)) {
                 self.pulse.action = .expire_pending_transfers;
                 self.pulse.expire_pending_transfers.prefetch();
                 return;
@@ -4772,12 +4778,12 @@ pub fn StateMachineType(comptime Storage: type) type {
 
 /// Scans all `Transfers` that already expired at any timestamp.
 /// A custom evaluator is used to stop at the first result where
-/// `expires_at > prefetch_timestamp` while updating the next pulse timestamp.
+/// `expires_at > expires_at_max` while updating the next pulse timestamp.
 /// This way we can achieve the same effect of two conditions with a single scan:
 /// ```
-/// WHERE expires_at <= prefetch_timestamp
+/// WHERE expires_at <= expires_at_max
 /// UNION
-/// WHERE expires_at > prefetch_timestamp LIMIT 1
+/// WHERE expires_at > expires_at_max LIMIT 1
 /// ```
 fn ExpirePendingTransfersScanBuilderType(
     comptime Storage: type,
@@ -5051,12 +5057,11 @@ fn ExpirePendingTransfersWorkerType(comptime StateMachine: type) type {
         const ScanBuilder = StateMachine.ScanBuilder;
         const PrefetchContext = StateMachine.PrefetchContext;
 
-        pub fn pulse_needed(worker: *const ExpirePendingTransfersWorker, timestamp: u64) bool {
+        pub fn pulse_needed(worker: *const ExpirePendingTransfersWorker, expires_at_max: u64) bool {
+            assert(TimestampRange.valid(expires_at_max));
             assert(worker.timestamp_next >= TimestampRange.timestamp_min);
 
-            // Checked before the state machine advances the prepare timestamp.
-            // See `prefetch_expires_at_max()`.
-            return worker.timestamp_next <= timestamp;
+            return worker.timestamp_next <= expires_at_max;
         }
 
         /// Since `prefetch_timestamp` is assigned to the latest item in the batch,
