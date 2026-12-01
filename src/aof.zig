@@ -492,6 +492,8 @@ pub fn AOFType(comptime IO: type) type {
         /// both the header and body checksums of the read entry are valid, and that all checksums
         /// chain correctly.
         pub const Iterator = struct {
+            const skip_buffer_size = 1 * MiB;
+
             io: *IO,
             file_descriptor: IO.fd_t,
             size: u64,
@@ -571,7 +573,7 @@ pub fn AOFType(comptime IO: type) type {
             /// by searching from our current position for the next magic_number, seeking
             /// to it, and setting our internal position correctly.
             pub fn skip(it: *Iterator, allocator: std.mem.Allocator, count: usize) !void {
-                var skip_buffer = try allocator.alloc(u8, 1 * MiB);
+                var skip_buffer = try allocator.alloc(u8, skip_buffer_size);
                 defer allocator.free(skip_buffer);
 
                 var search_start = count;
@@ -592,6 +594,7 @@ pub fn AOFType(comptime IO: type) type {
                         it.offset += offset_bytes;
                         break;
                     } else if (bytes_read < skip_buffer.len) {
+                        assert(it.offset + bytes_read == it.size);
                         it.offset = it.size;
                         break;
                     } else {
@@ -813,10 +816,13 @@ const T = struct {
         const allocator = testing.allocator;
         self.tmp_dir = testing.tmpDir(.{});
         errdefer self.tmp_dir.cleanup();
+
         const tmp_dir_path = try self.tmp_dir.dir.realPathFileAlloc(testing.io, ".", allocator);
         defer allocator.free(tmp_dir_path);
+
         self.path = try std.fs.path.join(allocator, &.{ tmp_dir_path, "fuzz.aof" });
         errdefer allocator.free(self.path);
+
         self.io = try stdx.IO.init(32, 0, testing.io);
     }
 
@@ -826,12 +832,14 @@ const T = struct {
         self.tmp_dir.cleanup();
     }
 
-    fn generate_aof(self: *T, prng: *stdx.PRNG, checksums: []u128) !usize {
+    fn generate_aof(self: *T, prng: *stdx.PRNG, checksums: []u128) !void {
         assert(checksums.len <= constants.journal_slot_count);
         var aof = try AOF.init(&self.io, self.path);
         defer aof.close();
+
         var pool = try MessagePool.init_capacity(testing.allocator, 1);
         defer pool.deinit(testing.allocator);
+
         const message = pool.get_message(.prepare);
         defer pool.unref(message);
 
@@ -856,21 +864,31 @@ const T = struct {
             checksum.* = header.checksum;
             parent = header.checksum;
         }
-        return aof.size;
     }
 
     fn write_skip_boundary_case(self: *T, entry: *AOFEntry) !void {
         // Model a damaged prefix with a false magic marker inside a body. The surviving
         // entry is still 16-byte aligned, but the false marker shifts skip's read windows.
         const false_offset = @sizeOf(u128) + @sizeOf(Header) + 1;
-        const entry_offset = false_offset + MiB - 1;
+        const entry_offset = false_offset + AOF.Iterator.skip_buffer_size - 1;
         assert(entry_offset % @sizeOf(u128) == 0);
         const bytes = try testing.allocator.alloc(u8, entry_offset + entry.size_disk());
         defer testing.allocator.free(bytes);
 
         @memset(bytes, 0);
-        @memcpy(bytes[false_offset..][0..@sizeOf(u128)], std.mem.asBytes(&magic_number));
-        @memcpy(bytes[entry_offset..], std.mem.asBytes(entry)[0..entry.size_disk()]);
+
+        stdx.copy_disjoint(
+            .exact,
+            u8,
+            bytes[false_offset..][0..@sizeOf(u128)],
+            std.mem.asBytes(&magic_number),
+        );
+        stdx.copy_disjoint(
+            .exact,
+            u8,
+            bytes[entry_offset..],
+            std.mem.asBytes(entry)[0..entry.size_disk()],
+        );
 
         try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = self.path, .data = bytes });
     }
@@ -918,9 +936,7 @@ const T = struct {
         message.header.set_checksum_body(message.body_used());
         message.header.set_checksum();
 
-        if (message.header.invalid()) |reason| {
-            std.debug.panic("invalid generated prepare: {s}", .{reason});
-        }
+        assert(message.header.invalid() == null);
         assert(message.header.valid_checksum());
         assert(message.header.valid_checksum_body(message.body_used()));
         assert(message.header.size % 16 == 0);
@@ -934,13 +950,14 @@ test "aof skip straddled magic" {
 
     var prng = stdx.PRNG.from_seed(42);
     var checksums: [1]u128 = undefined;
-    _ = try t.generate_aof(&prng, &checksums);
+    try t.generate_aof(&prng, &checksums);
     const target = try testing.allocator.create(AOFEntry);
     defer testing.allocator.destroy(target);
 
     {
         var iterator = try T.AOF.Iterator.init(&t.io, t.path);
         defer iterator.close();
+
         try testing.expect((try iterator.next(target)) != null);
     }
 
@@ -958,7 +975,7 @@ test "aof skip straddled magic" {
     try testing.expectError(error.AOFChecksumMismatch, iterator.next(target));
     try iterator.skip(testing.allocator, 1);
 
-    try testing.expectEqual(false_offset + MiB - 1, iterator.offset);
+    try testing.expectEqual(false_offset + T.AOF.Iterator.skip_buffer_size - 1, iterator.offset);
 
     const entry = (try iterator.next(target)).?;
     try testing.expectEqual(checksums[0], entry.header().checksum);
