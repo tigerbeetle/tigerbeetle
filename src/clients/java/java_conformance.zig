@@ -69,21 +69,21 @@ fn emit(printer: *Printer) !void {
         \\
         \\public class ConformanceTest {
         \\    private static final byte[] clusterId = new byte[16];
-        \\
-        \\    private static Server server;
-        \\
+        \\    private static String clusterAddress;
         \\    private static Client client;
         \\
         \\    @BeforeClass
         \\    public static void initialize() throws Exception {
-        \\        server = new Server("conformance");
-        \\        client = new Client(clusterId, server.getAddress());
+        \\        clusterAddress = System.getenv("TB_ADDRESS");
+        \\        if (clusterAddress == null) {
+        \\            clusterAddress = "3000";
+        \\        }
+        \\        client = new Client(clusterId, clusterAddress);
         \\    }
         \\
         \\    @AfterClass
         \\    public static void cleanup() throws Exception {
         \\        client.close();
-        \\        server.close();
         \\    }
         \\
         \\    private static byte[] u128(final String value) {
@@ -138,7 +138,7 @@ fn emit(printer: *Printer) !void {
                 if (case.isolated_client) {
                     try printer.write_indented(
                         "try (final Client client = " ++
-                            "new Client(clusterId, server.getAddress())) {",
+                            "new Client(clusterId, clusterAddress)) {",
                     );
                     printer.indent();
                     try emit_case(printer, case, variant);
@@ -432,7 +432,7 @@ fn emit_create_client(
 ) !void {
     const cluster_id = try render_uint128(printer, arguments.cluster_id);
     const replica_addresses = switch (arguments.replica_addresses) {
-        .server => "server.getAddress()",
+        .server => "clusterAddress",
         .literal => |text| try printer.string_alloc("\"{s}\"", .{text}),
     };
     switch (outcome) {

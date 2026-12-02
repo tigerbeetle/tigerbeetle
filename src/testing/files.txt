@@ -244,7 +244,6 @@ src/clients/java/src/test/java/com/tigerbeetle/CreateTransferStatusTest.java
 src/clients/java/src/test/java/com/tigerbeetle/IntegrationTest.java
 src/clients/java/src/test/java/com/tigerbeetle/JNILoaderTest.java
 src/clients/java/src/test/java/com/tigerbeetle/QueryFilterTest.java
-src/clients/java/src/test/java/com/tigerbeetle/Server.java
 src/clients/java/src/test/java/com/tigerbeetle/TransferFlagsTest.java
 src/clients/java/src/test/java/com/tigerbeetle/TransferTest.java
 src/clients/java/src/test/java/com/tigerbeetle/UInt128Test.java

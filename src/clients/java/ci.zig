@@ -14,6 +14,15 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
     try shell.exec_zig("build clients:java -Drelease", .{});
     try shell.exec_zig("build -Drelease", .{});
 
+    var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
+        .development = true,
+        .prebuilt = options.tigerbeetle,
+    });
+    defer tmp_beetle.deinit(gpa);
+    errdefer tmp_beetle.log_stderr();
+
+    try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
+
     try shell.exec_zig("build test:jni", .{});
     // Java's maven doesn't support a separate test command, or a way to add dependency on a
     // project (as opposed to a compiled jar file).
@@ -29,14 +38,6 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
         try shell.pushd("./samples/" ++ sample);
         defer shell.popd();
 
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
-            .development = true,
-            .prebuilt = options.tigerbeetle,
-        });
-        defer tmp_beetle.deinit(gpa);
-        errdefer tmp_beetle.log_stderr();
-
-        try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
         try shell.exec(
             \\mvn --batch-mode --file pom.xml --quiet
             \\  package exec:java

@@ -20,21 +20,21 @@ import static org.junit.Assert.assertTrue;
 
 public class ConformanceTest {
     private static final byte[] clusterId = new byte[16];
-
-    private static Server server;
-
+    private static String clusterAddress;
     private static Client client;
 
     @BeforeClass
     public static void initialize() throws Exception {
-        server = new Server("conformance");
-        client = new Client(clusterId, server.getAddress());
+        clusterAddress = System.getenv("TB_ADDRESS");
+        if (clusterAddress == null) {
+            clusterAddress = "3000";
+        }
+        client = new Client(clusterId, clusterAddress);
     }
 
     @AfterClass
     public static void cleanup() throws Exception {
         client.close();
-        server.close();
     }
 
     private static byte[] u128(final String value) {
@@ -50,7 +50,7 @@ public class ConformanceTest {
     @Test
     public void testCreateClientCreatesAClientFromValidArguments()
             throws Exception {
-        new Client(u128("0"), server.getAddress()).close();
+        new Client(u128("0"), clusterAddress).close();
     }
 
     @Test
@@ -6649,7 +6649,7 @@ public class ConformanceTest {
     @Test
     public void testCloseClientFailsOperationsAfterClose()
             throws Exception {
-        try (final Client client = new Client(clusterId, server.getAddress())) {
+        try (final Client client = new Client(clusterId, clusterAddress)) {
             client.close();
             {
                 final var idBatch = new IdBatch(1);
@@ -6662,7 +6662,7 @@ public class ConformanceTest {
     @Test
     public void testCloseClientIgnoresASecondClose()
             throws Exception {
-        try (final Client client = new Client(clusterId, server.getAddress())) {
+        try (final Client client = new Client(clusterId, clusterAddress)) {
             client.close();
             client.close();
         }
@@ -6677,7 +6677,7 @@ public class ConformanceTest {
     @Test
     public void testCreateClientCreatesAClientFromValidArgumentsAsync()
             throws Exception {
-        new Client(u128("0"), server.getAddress()).close();
+        new Client(u128("0"), clusterAddress).close();
     }
 
     @Test
@@ -13252,7 +13252,7 @@ public class ConformanceTest {
     @Test
     public void testCloseClientFailsOperationsAfterCloseAsync()
             throws Exception {
-        try (final Client client = new Client(clusterId, server.getAddress())) {
+        try (final Client client = new Client(clusterId, clusterAddress)) {
             client.close();
             {
                 final var idBatch = new IdBatch(1);
@@ -13271,7 +13271,7 @@ public class ConformanceTest {
     @Test
     public void testCloseClientIgnoresASecondCloseAsync()
             throws Exception {
-        try (final Client client = new Client(clusterId, server.getAddress())) {
+        try (final Client client = new Client(clusterId, clusterAddress)) {
             client.close();
             client.close();
         }

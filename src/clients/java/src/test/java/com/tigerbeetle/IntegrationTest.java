@@ -28,8 +28,7 @@ import static org.junit.Assert.fail;
  */
 public class IntegrationTest {
     private static final byte[] clusterId = new byte[16];
-
-    private static Server server;
+    private static String clusterAddress;
     private static Client client;
 
     private static AccountBatch generateAccounts(final byte[]... ids) {
@@ -52,14 +51,16 @@ public class IntegrationTest {
 
     @BeforeClass
     public static void initialize() throws Exception {
-        server = new Server("tests");
-        client = new Client(clusterId, server.getAddress());
+        clusterAddress = System.getenv("TB_ADDRESS");
+        if (clusterAddress == null) {
+            clusterAddress = "3000";
+        }
+        client = new Client(clusterId, clusterAddress);
     }
 
     @AfterClass
     public static void cleanup() throws Exception {
         client.close();
-        server.close();
     }
 
     @Test(expected = NullPointerException.class)
@@ -912,40 +913,41 @@ public class IntegrationTest {
         final var barrier = new CountDownLatch(CLIENTS_MAX);
         final var executor = Executors.newFixedThreadPool(CLIENTS_MAX);
 
-        // Use a separate server to avoid evicting the test's shared client.
-        try (final var server = new Server("testClientEvicted")) {
+        try (final var client_evict = new Client(clusterId, clusterAddress)) {
+            var accounts_first = client_evict.lookupAccounts(new IdBatch(UInt128.id()));
+            assertTrue(accounts_first.getLength() == 0);
 
-            try (final var client_evict = new Client(clusterId, server.getAddress())) {
-                var accounts_first = client_evict.lookupAccounts(new IdBatch(UInt128.id()));
-                assertTrue(accounts_first.getLength() == 0);
-
-                for (int i = 0; i < CLIENTS_MAX; i++) {
-                    executor.submit(() -> {
-                        try (final var client = new Client(clusterId, server.getAddress())) {
-                            var accounts = client.lookupAccounts(new IdBatch(UInt128.id()));
-                            assertTrue(accounts.getLength() == 0);
-                        } catch (InterruptedException e) {
-                            return;
-                        } finally {
-                            barrier.countDown();
-                        }
-                    });
-                }
-
-                barrier.await();
-                executor.shutdown();
-                assertThrows(ClientEvictedException.class,
-                        () -> client_evict.lookupAccounts(new IdBatch(UInt128.id())));
-
-                assertThrows(ClientEvictedException.class,
-                        () -> client_evict.lookupAccounts(new IdBatch(UInt128.id())));
-
-                client_evict.close();
-
-                assertThrows(ClientClosedException.class,
-                        () -> client_evict.lookupAccounts(new IdBatch(UInt128.id())));
+            for (int i = 0; i < CLIENTS_MAX; i++) {
+                executor.submit(() -> {
+                    try (final var client_new = new Client(clusterId, clusterAddress)) {
+                        var accounts = client_new.lookupAccounts(new IdBatch(UInt128.id()));
+                        assertTrue(accounts.getLength() == 0);
+                    } catch (InterruptedException e) {
+                        return;
+                    } finally {
+                        barrier.countDown();
+                    }
+                });
             }
+
+            barrier.await();
+            executor.shutdown();
+            assertThrows(ClientEvictedException.class,
+                    () -> client_evict.lookupAccounts(new IdBatch(UInt128.id())));
+
+            assertThrows(ClientEvictedException.class,
+                    () -> client_evict.lookupAccounts(new IdBatch(UInt128.id())));
+
+            client_evict.close();
+
+            assertThrows(ClientClosedException.class,
+                    () -> client_evict.lookupAccounts(new IdBatch(UInt128.id())));
+        } finally {
+            // Recreate the shared client that was evicted.
+            client.close();
+            client = new Client(clusterId, clusterAddress);
         }
+
     }
 
     @Test
@@ -990,53 +992,51 @@ public class IntegrationTest {
         final int BATCH_SIZE = 1;
         final var barrier = new CountDownLatch(TASKS_COUNT);
 
-        try (final var client = new Client(clusterId, server.getAddress())) {
-            final var account1Id = UInt128.id();
-            final var account2Id = UInt128.id();
-            final var accounts = generateAccounts(account1Id, account2Id);
+        final var account1Id = UInt128.id();
+        final var account2Id = UInt128.id();
+        final var accounts = generateAccounts(account1Id, account2Id);
 
-            final var accountResults = client.createAccounts(accounts);
-            assertHeader(accounts, accountResults);
-            assertEquals(accounts.getLength(), accountResults.getLength());
-            assertTrue(createSuccess(accountResults));
+        final var accountResults = client.createAccounts(accounts);
+        assertHeader(accounts, accountResults);
+        assertEquals(accounts.getLength(), accountResults.getLength());
+        assertTrue(createSuccess(accountResults));
 
-            final var tasks = new TransferTask[TASKS_COUNT];
-            for (int i = 0; i < TASKS_COUNT; i++) {
-                // Starting multiple threads submitting transfers.
-                tasks[i] = new TransferTask(client, BATCH_SIZE, account1Id, account2Id,
-                        TransferFlags.NONE, barrier, new CountDownLatch(0));
-                tasks[i].start();
-            }
-
-            // Wait for all threads:
-            for (final var task : tasks) {
-                task.join();
-                assertTrue(task.result.next());
-                assertTrue(task.result.getTimestamp() > 0);
-                assertTrue(task.result.getStatus() == CreateTransferStatus.Created);
-                assertFalse(task.result.next());
-            }
-
-            // Asserting if all transfers were submitted correctly.
-            final var lookupAccounts = client.lookupAccounts(new IdBatch(account1Id, account2Id));
-            assertEquals(2, lookupAccounts.getLength());
-
-            accounts.beforeFirst();
-
-            assertTrue(accounts.next());
-            assertTrue(lookupAccounts.next());
-            assertAccounts(accounts, lookupAccounts);
-
-            assertEquals(BigInteger.valueOf(100 * TASKS_COUNT), lookupAccounts.getCreditsPosted());
-            assertEquals(BigInteger.ZERO, lookupAccounts.getDebitsPosted());
-
-            assertTrue(accounts.next());
-            assertTrue(lookupAccounts.next());
-            assertAccounts(accounts, lookupAccounts);
-
-            assertEquals(BigInteger.valueOf(100 * TASKS_COUNT), lookupAccounts.getDebitsPosted());
-            assertEquals(BigInteger.ZERO, lookupAccounts.getCreditsPosted());
+        final var tasks = new TransferTask[TASKS_COUNT];
+        for (int i = 0; i < TASKS_COUNT; i++) {
+            // Starting multiple threads submitting transfers.
+            tasks[i] = new TransferTask(client, BATCH_SIZE, account1Id, account2Id,
+                    TransferFlags.NONE, barrier, new CountDownLatch(0));
+            tasks[i].start();
         }
+
+        // Wait for all threads:
+        for (final var task : tasks) {
+            task.join();
+            assertTrue(task.result.next());
+            assertTrue(task.result.getTimestamp() > 0);
+            assertTrue(task.result.getStatus() == CreateTransferStatus.Created);
+            assertFalse(task.result.next());
+        }
+
+        // Asserting if all transfers were submitted correctly.
+        final var lookupAccounts = client.lookupAccounts(new IdBatch(account1Id, account2Id));
+        assertEquals(2, lookupAccounts.getLength());
+
+        accounts.beforeFirst();
+
+        assertTrue(accounts.next());
+        assertTrue(lookupAccounts.next());
+        assertAccounts(accounts, lookupAccounts);
+
+        assertEquals(BigInteger.valueOf(100 * TASKS_COUNT), lookupAccounts.getCreditsPosted());
+        assertEquals(BigInteger.ZERO, lookupAccounts.getDebitsPosted());
+
+        assertTrue(accounts.next());
+        assertTrue(lookupAccounts.next());
+        assertAccounts(accounts, lookupAccounts);
+
+        assertEquals(BigInteger.valueOf(100 * TASKS_COUNT), lookupAccounts.getDebitsPosted());
+        assertEquals(BigInteger.ZERO, lookupAccounts.getCreditsPosted());
     }
 
     /**
@@ -1048,47 +1048,45 @@ public class IntegrationTest {
         final int BATCH_SIZE = 64;
         final var barrier = new CountDownLatch(TASKS_COUNT);
 
-        try (final var client = new Client(clusterId, server.getAddress())) {
-            final var account1Id = UInt128.id();
-            final var account2Id = UInt128.id();
-            final var accounts = generateAccounts(account1Id, account2Id);
+        final var account1Id = UInt128.id();
+        final var account2Id = UInt128.id();
+        final var accounts = generateAccounts(account1Id, account2Id);
 
-            final var accountResults = client.createAccounts(accounts);
-            assertHeader(accounts, accountResults);
-            assertEquals(accounts.getLength(), accountResults.getLength());
-            assertTrue(createSuccess(accountResults));
+        final var accountResults = client.createAccounts(accounts);
+        assertHeader(accounts, accountResults);
+        assertEquals(accounts.getLength(), accountResults.getLength());
+        assertTrue(createSuccess(accountResults));
 
-            final var tasks = new TransferTask[TASKS_COUNT];
-            for (int i = 0; i < TASKS_COUNT; i++) {
-                // Starting multiple threads submitting transfers.
-                // The Linked flag will cause the
-                // batch to fail due to LinkedEventChainOpen.
-                final var flag = i % 10 == 0 ? TransferFlags.LINKED : TransferFlags.NONE;
-                tasks[i] = new TransferTask(client, BATCH_SIZE, account1Id, account2Id, flag,
-                        barrier, new CountDownLatch(0));
-                tasks[i].start();
-            }
+        final var tasks = new TransferTask[TASKS_COUNT];
+        for (int i = 0; i < TASKS_COUNT; i++) {
+            // Starting multiple threads submitting transfers.
+            // The Linked flag will cause the
+            // batch to fail due to LinkedEventChainOpen.
+            final var flag = i % 10 == 0 ? TransferFlags.LINKED : TransferFlags.NONE;
+            tasks[i] = new TransferTask(client, BATCH_SIZE, account1Id, account2Id, flag, barrier,
+                    new CountDownLatch(0));
+            tasks[i].start();
+        }
 
-            // Wait for all threads:
-            for (int i = 0; i < TASKS_COUNT; i++) {
-                tasks[i].join();
-                var batch = tasks[i].result;
-                for (int j = 0; j < BATCH_SIZE; j++) {
-                    assertTrue(batch.next());
-                    assertTrue(batch.getTimestamp() > 0);
+        // Wait for all threads:
+        for (int i = 0; i < TASKS_COUNT; i++) {
+            tasks[i].join();
+            var batch = tasks[i].result;
+            for (int j = 0; j < BATCH_SIZE; j++) {
+                assertTrue(batch.next());
+                assertTrue(batch.getTimestamp() > 0);
 
-                    if (i % 10 == 0) {
-                        final var status =
-                                j == BATCH_SIZE - 1 ? CreateTransferStatus.LinkedEventChainOpen
-                                        : CreateTransferStatus.LinkedEventFailed;
-                        assertTrue(batch.getStatus() == status);
-                    } else {
+                if (i % 10 == 0) {
+                    final var status =
+                            j == BATCH_SIZE - 1 ? CreateTransferStatus.LinkedEventChainOpen
+                                    : CreateTransferStatus.LinkedEventFailed;
+                    assertTrue(batch.getStatus() == status);
+                } else {
 
-                        assertTrue(batch.getStatus() == CreateTransferStatus.Created);
-                    }
+                    assertTrue(batch.getStatus() == CreateTransferStatus.Created);
                 }
-                assertFalse(batch.next());
             }
+            assertFalse(batch.next());
         }
     }
 
@@ -1112,7 +1110,7 @@ public class IntegrationTest {
         final var enterBarrier = new CountDownLatch(TASKS_COUNT);
         final var exitBarrier = new CountDownLatch(1);
 
-        try (final var client = new Client(clusterId, server.getAddress())) {
+        try (final var client = new Client(clusterId, clusterAddress)) {
             final var account1Id = UInt128.id();
             final var account2Id = UInt128.id();
             final var accounts = generateAccounts(account1Id, account2Id);
@@ -1177,7 +1175,7 @@ public class IntegrationTest {
         try {
             // As we call client.close() explicitly,
             // we don't need to use a try-with-resources block here.
-            final var client = new Client(clusterId, server.getAddress());
+            final var client = new Client(clusterId, clusterAddress);
 
             // Creating accounts.
             final var account1Id = UInt128.id();
@@ -1219,7 +1217,7 @@ public class IntegrationTest {
     public void testCloseConcurrent() throws Throwable {
         final int threadCount = 16;
         final var clients = IntStream.range(0, threadCount)
-                .mapToObj((index) -> new Client(clusterId, server.getAddress()))
+                .mapToObj((index) -> new Client(clusterId, clusterAddress))
                 .collect(Collectors.toList());
         final var threads = IntStream.range(0, threadCount).mapToObj((index) -> {
             final var thread = new Thread(() -> {
@@ -1250,75 +1248,71 @@ public class IntegrationTest {
     public void testAsyncTasks() throws Throwable {
         final int TASKS_COUNT = 1_000_000;
 
-        try (final var client = new Client(clusterId, server.getAddress())) {
+        final var account1Id = UInt128.id();
+        final var account2Id = UInt128.id();
+        final var accounts = generateAccounts(account1Id, account2Id);
 
-            final var account1Id = UInt128.id();
-            final var account2Id = UInt128.id();
-            final var accounts = generateAccounts(account1Id, account2Id);
+        final var accountResults = client.createAccounts(accounts);
+        assertHeader(accounts, accountResults);
+        assertEquals(accounts.getLength(), accountResults.getLength());
+        assertTrue(createSuccess(accountResults));
 
-            final var accountResults = client.createAccounts(accounts);
-            assertHeader(accounts, accountResults);
-            assertEquals(accounts.getLength(), accountResults.getLength());
-            assertTrue(createSuccess(accountResults));
+        final var tasks = new CompletableFuture[TASKS_COUNT];
+        for (int i = 0; i < TASKS_COUNT; i += 2) {
 
-            final var tasks = new CompletableFuture[TASKS_COUNT];
-            for (int i = 0; i < TASKS_COUNT; i += 2) {
+            final var transfers = new TransferBatch(1);
+            transfers.add();
 
-                final var transfers = new TransferBatch(1);
-                transfers.add();
+            transfers.setId(UInt128.id());
+            transfers.setCreditAccountId(account1Id);
+            transfers.setDebitAccountId(account2Id);
+            transfers.setLedger(720);
+            transfers.setCode(1);
+            transfers.setAmount(100);
 
-                transfers.setId(UInt128.id());
-                transfers.setCreditAccountId(account1Id);
-                transfers.setDebitAccountId(account2Id);
-                transfers.setLedger(720);
-                transfers.setCode(1);
-                transfers.setAmount(100);
-
-                // Starting two async requests of different operations.
-                tasks[i] = client.createTransfersAsync(transfers);
-                tasks[i + 1] = client.lookupAccountsAsync(new IdBatch(account1Id));
-            }
-
-            // Wait for all tasks.
-            CompletableFuture.allOf(tasks).join();
-
-            for (int i = 0; i < TASKS_COUNT; i++) {
-                if (i % 2 == 0) {
-                    @SuppressWarnings("unchecked")
-                    final var future = (CompletableFuture<CreateTransferResultBatch>) tasks[i];
-                    final var result = future.get();
-                    assertEquals(1, result.getLength());
-                    assertTrue(createSuccess(result));
-                } else {
-                    @SuppressWarnings("unchecked")
-                    final var future = (CompletableFuture<AccountBatch>) tasks[i];
-                    final var result = future.get();
-                    assertEquals(1, result.getLength());
-                }
-            }
-
-            // Asserting if all transfers were submitted correctly.
-            final var lookupAccounts = client.lookupAccounts(new IdBatch(account1Id, account2Id));
-            assertEquals(2, lookupAccounts.getLength());
-
-            accounts.beforeFirst();
-
-            assertTrue(accounts.next());
-            assertTrue(lookupAccounts.next());
-            assertAccounts(accounts, lookupAccounts);
-
-            assertEquals(BigInteger.valueOf(100 * (TASKS_COUNT / 2)),
-                    lookupAccounts.getCreditsPosted());
-            assertEquals(BigInteger.ZERO, lookupAccounts.getDebitsPosted());
-
-            assertTrue(accounts.next());
-            assertTrue(lookupAccounts.next());
-            assertAccounts(accounts, lookupAccounts);
-
-            assertEquals(BigInteger.valueOf(100 * (TASKS_COUNT / 2)),
-                    lookupAccounts.getDebitsPosted());
-            assertEquals(BigInteger.ZERO, lookupAccounts.getCreditsPosted());
+            // Starting two async requests of different operations.
+            tasks[i] = client.createTransfersAsync(transfers);
+            tasks[i + 1] = client.lookupAccountsAsync(new IdBatch(account1Id));
         }
+
+        // Wait for all tasks.
+        CompletableFuture.allOf(tasks).join();
+
+        for (int i = 0; i < TASKS_COUNT; i++) {
+            if (i % 2 == 0) {
+                @SuppressWarnings("unchecked")
+                final var future = (CompletableFuture<CreateTransferResultBatch>) tasks[i];
+                final var result = future.get();
+                assertEquals(1, result.getLength());
+                assertTrue(createSuccess(result));
+            } else {
+                @SuppressWarnings("unchecked")
+                final var future = (CompletableFuture<AccountBatch>) tasks[i];
+                final var result = future.get();
+                assertEquals(1, result.getLength());
+            }
+        }
+
+        // Asserting if all transfers were submitted correctly.
+        final var lookupAccounts = client.lookupAccounts(new IdBatch(account1Id, account2Id));
+        assertEquals(2, lookupAccounts.getLength());
+
+        accounts.beforeFirst();
+
+        assertTrue(accounts.next());
+        assertTrue(lookupAccounts.next());
+        assertAccounts(accounts, lookupAccounts);
+
+        assertEquals(BigInteger.valueOf(100 * (TASKS_COUNT / 2)),
+                lookupAccounts.getCreditsPosted());
+        assertEquals(BigInteger.ZERO, lookupAccounts.getDebitsPosted());
+
+        assertTrue(accounts.next());
+        assertTrue(lookupAccounts.next());
+        assertAccounts(accounts, lookupAccounts);
+
+        assertEquals(BigInteger.valueOf(100 * (TASKS_COUNT / 2)), lookupAccounts.getDebitsPosted());
+        assertEquals(BigInteger.ZERO, lookupAccounts.getCreditsPosted());
     }
 
     /**
@@ -1602,7 +1596,7 @@ public class IntegrationTest {
     public void testEmptyReply() throws Throwable {
         final int TASKS_COUNT = 100;
 
-        try (final var client2 = new Client(clusterId, server.getAddress())) {
+        try (final var client2 = new Client(clusterId, clusterAddress)) {
             for (int i = 0; i < TASKS_COUNT; i++) {
                 var request1 = client.lookupAccountsAsync(new IdBatch(UInt128.id()));
                 var request2 = client2.lookupAccountsAsync(new IdBatch(UInt128.id()));
