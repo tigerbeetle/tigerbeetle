@@ -82,7 +82,8 @@ const ExpiryTimes = struct {
                 const target: u64 = @intCast(@as(i128, expiry) + offset);
 
                 // World.prepare() adds one tick, pulse preparation reserves a full batch.
-                const minimum = prepare_timestamp + 1 + World.StateMachine.batch_max.create_transfers;
+                const minimum = prepare_timestamp + 1 +
+                    World.StateMachine.batch_max.create_transfers;
 
                 if (target < minimum) return 0;
 
@@ -100,7 +101,10 @@ const ExpiryTimes = struct {
                 const commit_timestamp_min = prepare_timestamp + 1 + transfers.len;
 
                 for (transfers, 0..) |transfer, index| {
-                    if (!transfer.flags.pending or transfer.flags.imported or transfer.timeout == 0) {
+                    if (!transfer.flags.pending or
+                        transfer.flags.imported or
+                        transfer.timeout == 0)
+                    {
                         continue;
                     }
                     if (expiry < transfer.timeout_ns()) continue;
