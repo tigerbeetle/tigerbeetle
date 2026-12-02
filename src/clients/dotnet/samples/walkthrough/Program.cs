@@ -9,7 +9,7 @@ Console.WriteLine("SUCCESS");
 // section:client
 var tbAddress = Environment.GetEnvironmentVariable("TB_ADDRESS");
 var clusterID = UInt128.Zero;
-var addresses = tbAddress != null ? tbAddress : "3000";
+var addresses = tbAddress ?? "3000";
 using (var client = new Client(clusterID, addresses))
 {
     // Use client
@@ -209,16 +209,11 @@ using (var client = new Client(clusterID, addresses))
     try
     {
         // section:batch
-        var batch = new Transfer[] { }; // Array of transfer to create.
+        var transfers = new Transfer[] { }; // Array of transfers to create.
         var BATCH_SIZE = 8189;
-        for (int firstIndex = 0; firstIndex < batch.Length; firstIndex += BATCH_SIZE)
+        foreach (var batch in transfers.Chunk(BATCH_SIZE))
         {
-            var lastIndex = firstIndex + BATCH_SIZE;
-            if (lastIndex > batch.Length)
-            {
-                lastIndex = batch.Length;
-            }
-            var transferResults = client.CreateTransfers(batch[firstIndex..lastIndex]);
+            var transferResults = client.CreateTransfers(batch);
             // Results handling omitted.
         }
         // endsection:batch
