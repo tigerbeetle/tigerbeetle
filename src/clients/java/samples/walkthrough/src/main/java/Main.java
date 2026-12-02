@@ -174,7 +174,7 @@ public final class Main {
                                     transferResults.getPosition(), transferResults.getTimestamp());
                             break;
                         default:
-                            System.err.printf("Batch transfer at %d failed to create: %s\n",
+                            System.err.printf("Batch transfer at %d failed to create: %s.\n",
                                     transferResults.getPosition(), transferResults.getStatus());
                             break;
                     }
@@ -184,11 +184,11 @@ public final class Main {
 
             try {
                 // section:batch
-                ResultSet dataSource = null; /* Loaded from an external source. */;
+                ResultSet dataSource = null; /* Loaded from an external source. */
 
-                var BATCH_SIZE = 8189;
+                final int BATCH_SIZE = 8189;
                 TransferBatch batch = new TransferBatch(BATCH_SIZE);
-                while(dataSource.next()) {
+                while (dataSource.next()) {
                     batch.add();
                     batch.setId(dataSource.getBytes("id"));
                     batch.setDebitAccountId(dataSource.getBytes("debit_account_id"));
@@ -322,8 +322,8 @@ public final class Main {
                 filter.setTimestampMin(0); // No filter by Timestamp.
                 filter.setTimestampMax(0); // No filter by Timestamp.
                 filter.setLimit(10); // Limit to ten transfers at most.
-                filter.setDebits(true); // Include transfer from the debit side.
-                filter.setCredits(true); // Include transfer from the credit side.
+                filter.setDebits(true); // Include transfers from the debit side.
+                filter.setCredits(true); // Include transfers from the credit side.
                 filter.setReversed(true); // Sort by timestamp in reverse-chronological order.
 
                 TransferBatch transfers = client.getAccountTransfers(filter);
@@ -341,11 +341,11 @@ public final class Main {
                 filter.setTimestampMin(0); // No filter by Timestamp.
                 filter.setTimestampMax(0); // No filter by Timestamp.
                 filter.setLimit(10); // Limit to ten balances at most.
-                filter.setDebits(true); // Include transfer from the debit side.
-                filter.setCredits(true); // Include transfer from the credit side.
+                filter.setDebits(true); // Include transfers from the debit side.
+                filter.setCredits(true); // Include transfers from the credit side.
                 filter.setReversed(true); // Sort by timestamp in reverse-chronological order.
 
-                AccountBalanceBatch account_balances = client.getAccountBalances(filter);
+                AccountBalanceBatch accountBalances = client.getAccountBalances(filter);
                 // endsection:get-account-balances
             } catch (Throwable any) {}
 
@@ -404,11 +404,11 @@ public final class Main {
                 // ... rest of transfer ...
                 transfers.setFlags(TransferFlags.LINKED);
                 transfers.add();
-                transfers.setId(2); // Fail with exists
+                transfers.setId(2); // Fail with exists.
                 // ... rest of transfer ...
                 transfers.setFlags(TransferFlags.LINKED);
                 transfers.add();
-                transfers.setId(4); // Fail without committing
+                transfers.setId(4); // Fail without committing.
                 // ... rest of transfer ...
                 transfers.setFlags(TransferFlags.NONE);
 
@@ -428,6 +428,7 @@ public final class Main {
                 transfers.setId(3);
                 // ... rest of transfer ...
                 transfers.setFlags(TransferFlags.NONE);
+
                 // A chain of 2 transfers (successful):
                 transfers.add();
                 transfers.setId(3);
@@ -447,10 +448,10 @@ public final class Main {
                 // section:imported-events
                 // External source of time
                 long historicalTimestamp = 0L;
-                ResultSet historicalAccounts = null; // Loaded from an external source;
-                ResultSet historicalTransfers = null ; // Loaded from an external source.
+                ResultSet historicalAccounts = null; // Loaded from an external source.
+                ResultSet historicalTransfers = null; // Loaded from an external source.
 
-                var BATCH_SIZE = 8189;
+                final int BATCH_SIZE = 8189;
 
                 // First, load and import all accounts with their timestamps from the historical source.
                 AccountBatch accounts = new AccountBatch(BATCH_SIZE);
