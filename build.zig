@@ -242,13 +242,13 @@ pub fn build_with_options(
     assert((build_options.config_release == null) ==
         (build_options.config_release_client_min == null));
 
-    const stdx_module = build_stdx_module(b, .{ .io_backend = .io_uring });
+    const stdx_module = build_stdx_module(b, .{ .linux_io_backend = .io_uring });
 
     // On Linux, clients use the lightweight epoll-only IO backend instead of io_uring, for
     // compatibility with older kernels and restricted containers (e.g. Docker with io_uring
     // disabled).
     // All other platforms always use their native IO.
-    const stdx_module_client = build_stdx_module(b, .{ .io_backend = .epoll });
+    const stdx_module_client = build_stdx_module(b, .{ .linux_io_backend = .epoll });
 
     assert(build_options.git_commit.len == 40);
     const vsr_options, const vsr_module = build_vsr_module(b, abi_builder, .{
@@ -549,25 +549,25 @@ pub fn build_with_options(
 }
 
 /// The IO backend used for `stdx.IO` on Linux. This enum is ignored  on other platforms.
-pub const IOBackend = enum { io_uring, epoll };
+pub const LinuxIOBackend = enum { io_uring, epoll };
 
 fn build_stdx_module(
     b: *std.Build,
     options: struct {
-        io_backend: IOBackend,
+        linux_io_backend: LinuxIOBackend,
         target: ?std.Build.ResolvedTarget = null,
         optimize: ?std.builtin.OptimizeMode = null,
     },
 ) *std.Build.Module {
     const stdx_options = b.addOptions();
-    stdx_options.addOption(IOBackend, "io_backend", options.io_backend);
+    stdx_options.addOption(LinuxIOBackend, "linux_io_backend", options.linux_io_backend);
     // Benchmark run in two modes.
     // - ./zig/zig build test
     // - ./zig/zig build -Drelease test -- "benchmark: name"
     // The former uses small parameter values and is silent.
     // The latter is the real benchmark, which prints the output.
     stdx_options.addOption(bool, "benchmark", for (b.args orelse &.{}) |arg| {
-        if (std.mem.indexOf(u8, arg, "benchmark") != null) break true;
+        if (std.mem.startsWith(u8, arg, "benchmark: ")) break true;
     } else false);
 
     const stdx_module = b.createModule(.{
@@ -1046,7 +1046,7 @@ fn build_test(
     const stdx_unit_tests = b.addTest(.{
         .name = "test-stdx",
         .root_module = build_stdx_module(b, .{
-            .io_backend = .io_uring,
+            .linux_io_backend = .io_uring,
             .target = options.target,
             .optimize = options.mode,
         }),
