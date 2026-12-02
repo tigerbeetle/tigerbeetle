@@ -39,17 +39,16 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
         else => unreachable,
     }
 
-    {
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
-            .development = true,
-            .prebuilt = options.tigerbeetle,
-        });
-        defer tmp_beetle.deinit(gpa);
-        errdefer tmp_beetle.log_stderr();
+    var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
+        .development = true,
+        .prebuilt = options.tigerbeetle,
+    });
+    defer tmp_beetle.deinit(gpa);
+    errdefer tmp_beetle.log_stderr();
 
-        try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
-        try shell.exec("go test", .{});
-    }
+    try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
+
+    try shell.exec("go test", .{});
 
     inline for (.{ "basic", "two-phase", "walkthrough" }) |sample| {
         log.info("testing sample '{s}'", .{sample});
@@ -57,14 +56,6 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
         try shell.pushd("./samples/" ++ sample);
         defer shell.popd();
 
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
-            .development = true,
-            .prebuilt = options.tigerbeetle,
-        });
-        defer tmp_beetle.deinit(gpa);
-        errdefer tmp_beetle.log_stderr();
-
-        try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
         try shell.exec("go build main.go", .{});
         try shell.exec("./main" ++ builtin.target.exeFileExt(), .{});
     }
