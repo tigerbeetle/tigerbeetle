@@ -34,21 +34,20 @@ public class IntegrationTests
     };
 
     // Created by the test initializer:
-    private static TBServer server = null!;
+    private static string clusterAddress = null!;
     private static Client client = null!;
 
     [ClassInitialize]
     public static void Initialize(TestContext _)
     {
-        server = new TBServer();
-        client = new Client(0, server.Address);
+        clusterAddress = System.Environment.GetEnvironmentVariable("TB_ADDRESS") ?? "3000";
+        client = new Client(0, clusterAddress);
     }
 
     [ClassCleanup]
     public static void Cleanup()
     {
         client.Dispose();
-        server.Dispose();
     }
 
     [TestMethod]
@@ -360,8 +359,6 @@ public class IntegrationTests
 
     private void ConcurrencyTest(bool isAsync)
     {
-        using var client = new Client(0, server.Address);
-
         var accounts = GenerateAccounts();
         var accountResults = client.CreateAccounts(accounts);
         Assert.AreEqual(accounts.Length, accountResults.Length);
@@ -440,8 +437,6 @@ public class IntegrationTests
     {
         const int TASKS_QTY = 10_000;
 
-        using var client = new Client(0, server.Address);
-
         var accounts = GenerateAccounts();
         var accountResults = client.CreateAccounts(accounts);
         Assert.AreEqual(accounts.Length, accountResults.Length);
@@ -516,7 +511,7 @@ public class IntegrationTests
     {
         const int TASKS_QTY = 32;
 
-        using var client = new Client(0, server.Address);
+        using var client = new Client(0, clusterAddress);
 
         var accounts = GenerateAccounts();
         var accountResults = client.CreateAccounts(accounts);

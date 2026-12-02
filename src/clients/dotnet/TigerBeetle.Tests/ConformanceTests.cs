@@ -13,21 +13,20 @@ namespace TigerBeetle.Tests;
 [TestClass]
 public class ConformanceTests
 {
-    private static TBServer server = null!;
+    private static string clusterAddress = null!;
     private static Client client = null!;
 
     [ClassInitialize]
     public static void Initialize(TestContext _)
     {
-        server = new TBServer();
-        client = new Client(0, server.Address);
+        clusterAddress = System.Environment.GetEnvironmentVariable("TB_ADDRESS") ?? "3000";
+        client = new Client(0, clusterAddress);
     }
 
     [ClassCleanup]
     public static void Cleanup()
     {
         client.Dispose();
-        server.Dispose();
     }
 
     /////////////////
@@ -39,7 +38,7 @@ public class ConformanceTests
     [TestMethod]
     public void CreateClientCreatesAClientFromValidArguments()
     {
-        new Client(0, server.Address).Dispose();
+        new Client(0, clusterAddress).Dispose();
     }
 
     [TestMethod]
@@ -6198,7 +6197,7 @@ public class ConformanceTests
     [TestMethod]
     public void CloseClientFailsOperationsAfterClose()
     {
-        using var client = new Client(0, server.Address);
+        using var client = new Client(0, clusterAddress);
         client.Close();
         Assert.ThrowsException<ClientClosedException>(
             () => client.LookupAccounts(new UInt128[] {
@@ -6209,7 +6208,7 @@ public class ConformanceTests
     [TestMethod]
     public void CloseClientIgnoresASecondClose()
     {
-        using var client = new Client(0, server.Address);
+        using var client = new Client(0, clusterAddress);
         client.Close();
         client.Close();
     }
@@ -6226,7 +6225,7 @@ public class ConformanceTests
     [TestMethod]
     public async Task CreateClientCreatesAClientFromValidArgumentsAsync()
     {
-        new Client(0, server.Address).Dispose();
+        new Client(0, clusterAddress).Dispose();
     }
 
     [TestMethod]
@@ -12385,7 +12384,7 @@ public class ConformanceTests
     [TestMethod]
     public async Task CloseClientFailsOperationsAfterCloseAsync()
     {
-        using var client = new Client(0, server.Address);
+        using var client = new Client(0, clusterAddress);
         client.Close();
         await Assert.ThrowsExceptionAsync<ClientClosedException>(
             () => client.LookupAccountsAsync(new UInt128[] {
@@ -12396,7 +12395,7 @@ public class ConformanceTests
     [TestMethod]
     public async Task CloseClientIgnoresASecondCloseAsync()
     {
-        using var client = new Client(0, server.Address);
+        using var client = new Client(0, clusterAddress);
         client.Close();
         client.Close();
     }

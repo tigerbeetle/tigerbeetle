@@ -16,11 +16,18 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
 
     try shell.exec("dotnet restore", .{});
     try shell.exec("dotnet format --no-restore --verify-no-changes", .{});
+    try shell.exec("dotnet build --no-restore  --configuration Release", .{});
 
-    try shell.env.put("TIGERBEETLE_BINARY", options.tigerbeetle);
+    var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
+        .development = true,
+        .prebuilt = options.tigerbeetle,
+    });
+    defer tmp_beetle.deinit(gpa);
+    errdefer tmp_beetle.log_stderr();
+
+    try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
 
     // Unit tests.
-    try shell.exec("dotnet build --no-restore  --configuration Release", .{});
     // Disable coverage on CI, as it is flaky, see
     // <https://github.com/coverlet-coverage/coverlet/issues/865>
     try shell.exec(
@@ -43,14 +50,6 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
         try shell.pushd("./samples/" ++ sample);
         defer shell.popd();
 
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
-            .development = true,
-            .prebuilt = options.tigerbeetle,
-        });
-        defer tmp_beetle.deinit(gpa);
-        errdefer tmp_beetle.log_stderr();
-
-        try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
         try shell.exec("dotnet run", .{});
     }
 

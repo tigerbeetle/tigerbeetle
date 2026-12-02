@@ -110,7 +110,6 @@ src/clients/dotnet/TigerBeetle.Tests/ConformanceTests.cs
 src/clients/dotnet/TigerBeetle.Tests/ExceptionTests.cs
 src/clients/dotnet/TigerBeetle.Tests/IntegrationTests.cs
 src/clients/dotnet/TigerBeetle.Tests/RequestTests.cs
-src/clients/dotnet/TigerBeetle.Tests/TBServer.cs
 src/clients/dotnet/TigerBeetle.Tests/TigerBeetle.Tests.csproj
 src/clients/dotnet/TigerBeetle.Tests/UInt128Tests.cs
 src/clients/dotnet/TigerBeetle.sln

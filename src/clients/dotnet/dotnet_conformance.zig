@@ -52,21 +52,20 @@ fn emit(printer: *Printer) !void {
         \\[TestClass]
         \\public class ConformanceTests
         \\{
-        \\    private static TBServer server = null!;
+        \\    private static string clusterAddress = null!;
         \\    private static Client client = null!;
         \\
         \\    [ClassInitialize]
         \\    public static void Initialize(TestContext _)
         \\    {
-        \\        server = new TBServer();
-        \\        client = new Client(0, server.Address);
+        \\        clusterAddress = System.Environment.GetEnvironmentVariable("TB_ADDRESS") ?? "3000";
+        \\        client = new Client(0, clusterAddress);
         \\    }
         \\
         \\    [ClassCleanup]
         \\    public static void Cleanup()
         \\    {
         \\        client.Dispose();
-        \\        server.Dispose();
         \\    }
         \\
     );
@@ -123,7 +122,7 @@ fn emit(printer: *Printer) !void {
                 printer.indent();
                 if (case.isolated_client) {
                     try printer.write_indented(
-                        "using var client = new Client(0, server.Address);",
+                        "using var client = new Client(0, clusterAddress);",
                     );
                 }
                 for (case.steps) |step| try emit_step(printer, step, variant);
@@ -154,7 +153,7 @@ fn emit_create_client(
     const construction = try printer.string_alloc("new Client({s}, {s})", .{
         try render_uint128(printer, arguments.cluster_id),
         switch (arguments.replica_addresses) {
-            .server => "server.Address",
+            .server => "clusterAddress",
             .literal => |text| try printer.string_alloc("\"{s}\"", .{text}),
         },
     });
