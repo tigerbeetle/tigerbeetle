@@ -492,6 +492,8 @@ pub fn AOFType(comptime IO: type) type {
         /// both the header and body checksums of the read entry are valid, and that all checksums
         /// chain correctly.
         pub const Iterator = struct {
+            const skip_buffer_size = 1 * MiB;
+
             io: *IO,
             file_descriptor: IO.fd_t,
             size: u64,
@@ -571,27 +573,34 @@ pub fn AOFType(comptime IO: type) type {
             /// by searching from our current position for the next magic_number, seeking
             /// to it, and setting our internal position correctly.
             pub fn skip(it: *Iterator, allocator: std.mem.Allocator, count: usize) !void {
-                var skip_buffer = try allocator.alloc(u8, 1 * MiB);
+                var skip_buffer = try allocator.alloc(u8, skip_buffer_size);
                 defer allocator.free(skip_buffer);
 
+                var search_start = count;
                 while (it.offset < it.size) {
                     const bytes_read = try it.io.aof_blocking_pread_all(
                         it.file_descriptor,
                         skip_buffer,
                         it.offset,
                     );
-                    const offset = std.mem.indexOfPos(
+                    const offset = std.mem.findPos(
                         u8,
                         skip_buffer[0..bytes_read],
-                        count,
+                        search_start,
                         std.mem.asBytes(&magic_number),
                     );
 
                     if (offset) |offset_bytes| {
                         it.offset += offset_bytes;
                         break;
+                    } else if (bytes_read < skip_buffer.len) {
+                        assert(it.offset + bytes_read == it.size);
+                        it.offset = it.size;
+                        break;
                     } else {
-                        it.offset += skip_buffer.len;
+                        // Keep enough overlap to recognize a marker split across reads.
+                        it.offset += bytes_read - (@sizeOf(@TypeOf(magic_number)) - 1);
+                        search_start = 0;
                     }
                 }
             }
@@ -795,6 +804,183 @@ pub fn AOFType(comptime IO: type) type {
 }
 
 const testing = std.testing;
+
+const T = struct {
+    const AOF = AOFType(stdx.IO);
+
+    tmp_dir: testing.TmpDir,
+    path: []const u8,
+    io: stdx.IO,
+
+    fn init(self: *T) !void {
+        const allocator = testing.allocator;
+        self.tmp_dir = testing.tmpDir(.{});
+        errdefer self.tmp_dir.cleanup();
+
+        const tmp_dir_path = try self.tmp_dir.dir.realPathFileAlloc(testing.io, ".", allocator);
+        defer allocator.free(tmp_dir_path);
+
+        self.path = try std.fs.path.join(allocator, &.{ tmp_dir_path, "fuzz.aof" });
+        errdefer allocator.free(self.path);
+
+        self.io = try stdx.IO.init(32, 0, testing.io);
+    }
+
+    fn deinit(self: *T) void {
+        self.io.deinit();
+        testing.allocator.free(self.path);
+        self.tmp_dir.cleanup();
+    }
+
+    fn generate_aof(self: *T, prng: *stdx.PRNG, checksums: []u128) !void {
+        assert(checksums.len <= constants.journal_slot_count);
+        var aof = try AOF.init(&self.io, self.path);
+        defer aof.close();
+
+        var pool = try MessagePool.init_capacity(testing.allocator, 1);
+        defer pool.deinit(testing.allocator);
+
+        const message = pool.get_message(.prepare);
+        defer pool.unref(message);
+
+        const root = Header.Prepare.root(0);
+        var parent = root.checksum;
+        var request: u32 = 0;
+        for (checksums, 0..) |*checksum, index| {
+            draw_prepare(prng, message);
+            const header = message.header;
+            header.parent = parent;
+            header.op = index + 1;
+            header.commit = index;
+            header.timestamp = index + 1;
+            if (header.operation != .pulse) {
+                request += 1;
+                header.request = request;
+            }
+            header.set_checksum();
+            assert(header.invalid() == null);
+
+            try aof.write(message);
+            checksum.* = header.checksum;
+            parent = header.checksum;
+        }
+    }
+
+    fn write_skip_boundary_case(self: *T, entry: *AOFEntry) !void {
+        // Model a damaged prefix with a false magic marker inside a body. The surviving
+        // entry is still 16-byte aligned, but the false marker shifts skip's read windows.
+        const false_offset = @sizeOf(u128) + @sizeOf(Header) + 1;
+        const entry_offset = false_offset + AOF.Iterator.skip_buffer_size - 1;
+        assert(entry_offset % @sizeOf(u128) == 0);
+        const bytes = try testing.allocator.alloc(u8, entry_offset + entry.size_disk());
+        defer testing.allocator.free(bytes);
+
+        @memset(bytes, 0);
+
+        stdx.copy_disjoint(
+            .exact,
+            u8,
+            bytes[false_offset..][0..@sizeOf(u128)],
+            std.mem.asBytes(&magic_number),
+        );
+        stdx.copy_disjoint(
+            .exact,
+            u8,
+            bytes[entry_offset..],
+            std.mem.asBytes(entry)[0..entry.size_disk()],
+        );
+
+        try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = self.path, .data = bytes });
+    }
+
+    const Operation = enum(u8) {
+        pulse = @intFromEnum(tb.Operation.pulse),
+        lookup_accounts = @intFromEnum(tb.Operation.lookup_accounts),
+    };
+
+    fn draw_prepare(
+        prng: *stdx.PRNG,
+        message: *Message.Prepare,
+    ) void {
+        const operation: Operation = prng.enum_uniform(Operation);
+
+        const body_size: u32 = switch (operation) {
+            .pulse => 0,
+            .lookup_accounts => tb.Operation.lookup_accounts.event_max(
+                constants.message_body_size_max,
+            ) * @sizeOf(tb.Account),
+        };
+
+        message.header.* = .{
+            .command = .prepare,
+            .operation = switch (operation) {
+                .pulse => .pulse,
+                .lookup_accounts => vsr.Operation.from(tb.Operation, .lookup_accounts),
+            },
+            .cluster = 0,
+            .release = constants.config.process.release,
+            .view = 0,
+            .size = @intCast(@sizeOf(Header) + body_size),
+
+            .parent = 1,
+            .op = 1,
+            .commit = 0,
+            .timestamp = 1,
+            .client = if (operation == .pulse) 0 else 1,
+            .request = if (operation == .pulse) 0 else 1,
+            .request_checksum = 0,
+            .checkpoint_id = 0,
+        };
+        // AOF validates body checksums, not the operation's payload format.
+        prng.fill(message.body_used());
+        message.header.set_checksum_body(message.body_used());
+        message.header.set_checksum();
+
+        assert(message.header.invalid() == null);
+        assert(message.header.valid_checksum());
+        assert(message.header.valid_checksum_body(message.body_used()));
+        assert(message.header.size % 16 == 0);
+    }
+};
+
+test "aof skip straddled magic" {
+    var t: T = undefined;
+    try t.init();
+    defer t.deinit();
+
+    var prng = stdx.PRNG.from_seed(42);
+    var checksums: [1]u128 = undefined;
+    try t.generate_aof(&prng, &checksums);
+    const target = try testing.allocator.create(AOFEntry);
+    defer testing.allocator.destroy(target);
+
+    {
+        var iterator = try T.AOF.Iterator.init(&t.io, t.path);
+        defer iterator.close();
+
+        try testing.expect((try iterator.next(target)) != null);
+    }
+
+    try t.write_skip_boundary_case(target);
+
+    var iterator = try T.AOF.Iterator.init(&t.io, t.path);
+    defer iterator.close();
+
+    // Follow merge's recovery path: bad magic, then a false candidate with a bad checksum.
+    try testing.expectError(error.AOFMagicNumberMismatch, iterator.next(target));
+    try iterator.skip(testing.allocator, 0);
+
+    const false_offset = @sizeOf(u128) + @sizeOf(Header) + 1;
+    try testing.expectEqual(false_offset, iterator.offset);
+    try testing.expectError(error.AOFChecksumMismatch, iterator.next(target));
+    try iterator.skip(testing.allocator, 1);
+
+    try testing.expectEqual(false_offset + T.AOF.Iterator.skip_buffer_size - 1, iterator.offset);
+
+    const entry = (try iterator.next(target)).?;
+    try testing.expectEqual(checksums[0], entry.header().checksum);
+    try testing.expect((try iterator.next(target)) == null);
+}
 
 test "aof write / read" {
     const io_std = std.testing.io;
