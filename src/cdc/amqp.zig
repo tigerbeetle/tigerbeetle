@@ -95,7 +95,12 @@ pub const Client = struct {
         },
         publish: struct {
             callback: Callback,
-            phase: enum { sending, awaiting_confirmation } = .sending,
+            phase: union(enum) {
+                sending,
+                awaiting_confirmation: struct {
+                    duration_ticks: u64 = 0,
+                },
+            } = .sending,
         },
     } = .none,
 
@@ -527,7 +532,7 @@ pub const Client = struct {
             fn dispatch(context: *Client) void {
                 assert(context.action == .publish);
                 assert(context.action.publish.phase == .sending);
-                context.action.publish.phase = .awaiting_confirmation;
+                context.action.publish.phase = .{ .awaiting_confirmation = .{} };
             }
         }.dispatch);
     }
@@ -888,6 +893,8 @@ pub const Client = struct {
                         const publish_callback = publish.callback;
                         self.action = .none;
                         publish_callback(self);
+                    } else if (publish.phase == .awaiting_confirmation) {
+                        publish.phase.awaiting_confirmation.duration_ticks = 0;
                     }
                     return;
                 }
@@ -1015,7 +1022,17 @@ pub const Client = struct {
 
     pub fn tick(self: *Client) void {
         const duration_ticks: u64 = switch (self.awaiter) {
-            .none, .send_and_forget => return,
+            .none => ticks: {
+                if (self.action == .publish and
+                    self.action.publish.phase == .awaiting_confirmation)
+                {
+                    const awaiting = &self.action.publish.phase.awaiting_confirmation;
+                    awaiting.duration_ticks += 1;
+                    break :ticks awaiting.duration_ticks;
+                }
+                return;
+            },
+            .send_and_forget => return,
             .send_and_await_reply => |*awaiter| ticks: {
                 if (awaiter.state == .sending) return;
                 assert(awaiter.state == .awaiting);
