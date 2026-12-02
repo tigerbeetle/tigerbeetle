@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const assert = std.debug.assert;
 const mem = std.mem;
 
@@ -107,13 +106,7 @@ pub fn MessageBusType(comptime IO: type) type {
             options: Options,
         ) !MessageBus {
             switch (process_id) {
-                .replica => {
-                    assert(options.clients_limit.? > 0);
-                    switch (builtin.target.os.tag) {
-                        .linux => assert(IO != stdx.IOEpoll),
-                        else => {},
-                    }
-                },
+                .replica => assert(options.clients_limit.? > 0),
                 .client => assert(options.clients_limit == null),
             }
 

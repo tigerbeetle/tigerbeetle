@@ -39,7 +39,6 @@ pub const windows = @import("windows.zig");
 pub const radix_sort = @import("radix.zig").sort;
 pub const io = @import("io.zig");
 pub const IO = io.IO;
-pub const IOEpoll = io.IOEpoll;
 pub const IOTest = io.IOTest;
 pub const PriorityQueueType = @import("priority_queue.zig").PriorityQueueType;
 pub const QueueType = @import("queue.zig").QueueType;

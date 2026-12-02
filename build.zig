@@ -242,22 +242,25 @@ pub fn build_with_options(
     assert((build_options.config_release == null) ==
         (build_options.config_release_client_min == null));
 
-    const test_options = b.addOptions();
-    // Benchmark run in two modes.
-    // - ./zig/zig build test
-    // - ./zig/zig build -Drelease test -- "benchmark: name"
-    // The former uses small parameter values and is silent.
-    // The latter is the real benchmark, which prints the output.
-    test_options.addOption(bool, "benchmark", for (b.args orelse &.{}) |arg| {
-        if (std.mem.indexOf(u8, arg, "benchmark") != null) break true;
-    } else false);
+    const stdx_module = build_stdx_module(b, .{ .io_backend = .io_uring });
 
-    const stdx_module = b.addModule("stdx", .{ .root_source_file = b.path("src/stdx/stdx.zig") });
-    stdx_module.addOptions("test_options", test_options);
+    // On Linux, clients use the lightweight epoll-only IO backend instead of io_uring, for
+    // compatibility with older kernels and restricted containers (e.g. Docker with io_uring
+    // disabled).
+    // All other platforms always use their native IO.
+    const stdx_module_client = build_stdx_module(b, .{ .io_backend = .epoll });
 
     assert(build_options.git_commit.len == 40);
     const vsr_options, const vsr_module = build_vsr_module(b, abi_builder, .{
         .stdx_module = stdx_module,
+        .git_commit = build_options.git_commit[0..40].*,
+        .config_verify = build_options.config_verify,
+        .config_release = build_options.config_release orelse "65535.0.0",
+        .config_release_client_min = build_options.config_release_client_min orelse
+            release_client_min,
+    });
+    const vsr_options_client, const vsr_module_client = build_vsr_module(b, abi_builder, .{
+        .stdx_module = stdx_module_client,
         .git_commit = build_options.git_commit[0..40].*,
         .config_verify = build_options.config_verify,
         .config_release = build_options.config_release orelse "65535.0.0",
@@ -314,8 +317,8 @@ pub fn build_with_options(
     });
 
     const tb_client = build_tb_client(b, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
         .mode = options.mode,
     });
 
@@ -328,8 +331,8 @@ pub fn build_with_options(
     });
 
     const conformance_module = build_conformance(b, .{
-        .stdx_module = stdx_module,
-        .vsr_module = vsr_module,
+        .stdx_module = stdx_module_client,
+        .vsr_module = vsr_module_client,
     });
 
     // zig build, zig build run
@@ -361,10 +364,10 @@ pub fn build_with_options(
     const vortex_driver_zig = build_vortex_driver_zig(b, .{
         .vortex_driver_zig_build = build_steps.vortex_driver_zig_build,
     }, .{
-        .stdx_module = stdx_module,
+        .stdx_module = stdx_module_client,
         .tb_client_header = tb_client.header,
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
         .target = options.target,
         .mode = options.mode,
         .print_exe = build_options.print_exe,
@@ -409,7 +412,6 @@ pub fn build_with_options(
         .vsr_options_test = vsr_options_test,
         .tigerbeetle_test = tigerbeetle_test,
         .vortex_options = vortex_options,
-        .test_options = test_options,
     });
 
     // zig build test:jni
@@ -461,71 +463,71 @@ pub fn build_with_options(
 
     // zig build clients:$lang
     build_rust_client(b, build_steps.clients_rust, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
-        .stdx_module = stdx_module,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
+        .stdx_module = stdx_module_client,
         .conformance_module = conformance_module,
         .tb_client_header = tb_client.header,
         .mode = options.mode,
     });
     build_go_client(b, build_steps.clients_go, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
-        .stdx_module = stdx_module,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
+        .stdx_module = stdx_module_client,
         .conformance_module = conformance_module,
         .tb_client_header = tb_client.header,
         .mode = options.mode,
     });
     build_java_client(b, build_steps.clients_java, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
-        .stdx_module = stdx_module,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
+        .stdx_module = stdx_module_client,
         .conformance_module = conformance_module,
         .mode = options.mode,
     });
     build_dotnet_client(b, build_steps.clients_dotnet, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
-        .stdx_module = stdx_module,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
+        .stdx_module = stdx_module_client,
         .conformance_module = conformance_module,
         .tb_client = tb_client,
         .mode = options.mode,
     });
     build_node_client(b, build_steps.clients_node, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
-        .stdx_module = stdx_module,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
+        .stdx_module = stdx_module_client,
         .conformance_module = conformance_module,
         .mode = options.mode,
     });
     build_python_client(b, build_steps.clients_python, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
-        .stdx_module = stdx_module,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
+        .stdx_module = stdx_module_client,
         .conformance_module = conformance_module,
         .tb_client = tb_client,
         .mode = options.mode,
     });
     build_ruby_client(b, build_steps.clients_ruby, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
-        .stdx_module = stdx_module,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
+        .stdx_module = stdx_module_client,
         .conformance_module = conformance_module,
         .tb_client_header = tb_client.header,
         .tb_client = tb_client,
         .mode = options.mode,
     });
     build_c_client(b, build_steps.clients_c, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
         .tb_client_header = tb_client.header,
         .mode = options.mode,
     });
 
     // zig build clients:c:sample
     build_clients_c_sample(b, build_steps.clients_c_sample, .{
-        .vsr_module = vsr_module,
-        .vsr_options = vsr_options,
+        .vsr_module = vsr_module_client,
+        .vsr_options = vsr_options_client,
         .target = options.target,
         .mode = options.mode,
     });
@@ -544,6 +546,37 @@ pub fn build_with_options(
         .scripts = scripts,
         .git_commit = build_options.git_commit,
     });
+}
+
+/// The IO backend used for `stdx.IO` on Linux. This enum is ignored  on other platforms.
+pub const IOBackend = enum { io_uring, epoll };
+
+fn build_stdx_module(
+    b: *std.Build,
+    options: struct {
+        io_backend: IOBackend,
+        target: ?std.Build.ResolvedTarget = null,
+        optimize: ?std.builtin.OptimizeMode = null,
+    },
+) *std.Build.Module {
+    const stdx_options = b.addOptions();
+    stdx_options.addOption(IOBackend, "io_backend", options.io_backend);
+    // Benchmark run in two modes.
+    // - ./zig/zig build test
+    // - ./zig/zig build -Drelease test -- "benchmark: name"
+    // The former uses small parameter values and is silent.
+    // The latter is the real benchmark, which prints the output.
+    stdx_options.addOption(bool, "benchmark", for (b.args orelse &.{}) |arg| {
+        if (std.mem.indexOf(u8, arg, "benchmark") != null) break true;
+    } else false);
+
+    const stdx_module = b.createModule(.{
+        .root_source_file = b.path("src/stdx/stdx.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    stdx_module.addOptions("stdx_options", stdx_options);
+    return stdx_module;
 }
 
 fn build_vsr_module(b: *std.Build, abi_builder: anytype, options: struct {
@@ -1008,19 +1041,17 @@ fn build_test(
         vsr_options_test: *std.Build.Step.Options,
         tigerbeetle_test: std.Build.LazyPath,
         vortex_options: *std.Build.Step.Options,
-        test_options: *std.Build.Step.Options,
     },
 ) !void {
     const stdx_unit_tests = b.addTest(.{
         .name = "test-stdx",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/stdx/stdx.zig"),
+        .root_module = build_stdx_module(b, .{
+            .io_backend = .io_uring,
             .target = options.target,
             .optimize = options.mode,
         }),
         .filters = b.args orelse &.{},
     });
-    stdx_unit_tests.root_module.addOptions("test_options", options.test_options);
 
     const unit_tests_module = b.createModule(.{
         .root_source_file = b.path("src/vsr.zig"),
@@ -1029,7 +1060,6 @@ fn build_test(
     });
     unit_tests_module.addImport("stdx", options.stdx_module);
     unit_tests_module.addOptions("vsr_options", options.vsr_options_test);
-    unit_tests_module.addOptions("test_options", options.test_options);
     unit_tests_module.addImport("abi", abi_builder.build_module(b, .{
         .vsr_module = unit_tests_module,
         .stdx_module = options.stdx_module,
