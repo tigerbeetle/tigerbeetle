@@ -18,19 +18,18 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
     // Only to test the build process - the samples below run directly from the src/ directory.
     try shell.exec("gem build tigerbeetle.gemspec", .{});
 
-    {
-        log.info("running tests", .{});
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
-            .development = true,
-            .prebuilt = options.tigerbeetle,
-        });
-        defer tmp_beetle.deinit(gpa);
-        errdefer tmp_beetle.log_stderr();
+    var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
+        .development = true,
+        .prebuilt = options.tigerbeetle,
+    });
+    defer tmp_beetle.deinit(gpa);
+    errdefer tmp_beetle.log_stderr();
 
-        try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
-        try shell.exec("rake test:unit", .{});
-        try shell.exec("rake test:integration", .{});
-    }
+    try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
+
+    log.info("running tests", .{});
+    try shell.exec("rake test:unit", .{});
+    try shell.exec("rake test:integration", .{});
 
     inline for ([_][]const u8{ "basic", "two-phase", "walkthrough" }) |sample| {
         log.info("testing sample '{s}'", .{sample});
@@ -38,14 +37,6 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
         try shell.pushd("./samples/" ++ sample);
         defer shell.popd();
 
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
-            .development = true,
-            .prebuilt = options.tigerbeetle,
-        });
-        defer tmp_beetle.deinit(gpa);
-        errdefer tmp_beetle.log_stderr();
-
-        try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
         try shell.exec("ruby -I ../../src -I ../../src/ext main.rb", .{});
     }
 }

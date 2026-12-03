@@ -110,7 +110,6 @@ src/clients/dotnet/TigerBeetle.Tests/ConformanceTests.cs
 src/clients/dotnet/TigerBeetle.Tests/ExceptionTests.cs
 src/clients/dotnet/TigerBeetle.Tests/IntegrationTests.cs
 src/clients/dotnet/TigerBeetle.Tests/RequestTests.cs
-src/clients/dotnet/TigerBeetle.Tests/TBServer.cs
 src/clients/dotnet/TigerBeetle.Tests/TigerBeetle.Tests.csproj
 src/clients/dotnet/TigerBeetle.Tests/UInt128Tests.cs
 src/clients/dotnet/TigerBeetle.sln
@@ -244,7 +243,6 @@ src/clients/java/src/test/java/com/tigerbeetle/CreateTransferStatusTest.java
 src/clients/java/src/test/java/com/tigerbeetle/IntegrationTest.java
 src/clients/java/src/test/java/com/tigerbeetle/JNILoaderTest.java
 src/clients/java/src/test/java/com/tigerbeetle/QueryFilterTest.java
-src/clients/java/src/test/java/com/tigerbeetle/Server.java
 src/clients/java/src/test/java/com/tigerbeetle/TransferFlagsTest.java
 src/clients/java/src/test/java/com/tigerbeetle/TransferTest.java
 src/clients/java/src/test/java/com/tigerbeetle/UInt128Test.java

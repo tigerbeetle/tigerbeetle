@@ -19,17 +19,17 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
     // We need to build the tigerbeetle-node library manually for samples/testers to work.
     try shell.exec("npm install", .{});
 
+    var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
+        .development = true,
+        .prebuilt = options.tigerbeetle,
+    });
+    defer tmp_beetle.deinit(gpa);
+    errdefer tmp_beetle.log_stderr();
+
+    try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
+
     for ([_][]const u8{ "test", "conformance_test", "benchmark" }) |tester| {
         log.info("testing {s}s", .{tester});
-
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
-            .development = true,
-            .prebuilt = options.tigerbeetle,
-        });
-        defer tmp_beetle.deinit(gpa);
-        errdefer tmp_beetle.log_stderr();
-
-        try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
         try shell.exec("node ./dist/{tester}", .{ .tester = tester });
     }
 
@@ -39,14 +39,6 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
         try shell.pushd("./samples/" ++ sample);
         defer shell.popd();
 
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
-            .development = true,
-            .prebuilt = options.tigerbeetle,
-        });
-        defer tmp_beetle.deinit(gpa);
-        errdefer tmp_beetle.log_stderr();
-
-        try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
         try shell.exec("npm install", .{});
         try shell.exec("node main.js", .{});
     }

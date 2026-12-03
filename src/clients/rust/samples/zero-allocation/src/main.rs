@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         // Phase 1: create all accounts between which we will transfer funds.
         for n in 0..account_count {
             accounts.push(tb::Account {
-                id: 1 + n as u128,
+                id: tb::id(),
                 ledger: 1,
                 code: 1,
                 ..Default::default()
@@ -72,8 +72,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             for _ in 0..batch_size {
                 transfers.push(tb::Transfer {
                     id: tb::id(),
-                    debit_account_id: 1,
-                    credit_account_id: 2,
+                    debit_account_id: accounts[0].id,
+                    credit_account_id: accounts[1].id,
                     amount: 1,
                     ledger: 1,
                     code: 1,
