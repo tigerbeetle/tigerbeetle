@@ -625,7 +625,9 @@ fn RunnerType(comptime options: Options) type {
             context.commit_timestamp_expected = context.state_machine.prepare_timestamp;
 
             // Pulse is executed when the cluster is idle.
-            context.pulse();
+            if (context.state_machine.pulse_needed(context.state_machine.prepare_timestamp)) {
+                context.pulse();
+            }
         }
 
         fn account(
@@ -1235,7 +1237,7 @@ const TestContext = struct {
                 .verify_push = true,
             }),
 
-            .op = 1,
+            .op = 0,
             .commit_timestamp_expected = 0,
             .state = .idle,
 
@@ -1321,10 +1323,20 @@ const TestContext = struct {
         maybe(context.pending.empty());
         defer assert(context.pending.empty());
 
-        const pulse_needed = context.state_machine.pulse_needed(
-            context.state_machine.prepare_timestamp,
-        );
-        maybe(pulse_needed);
+        const pulse_needed: bool = pulse_needed: {
+            if (context.state_machine.prepare_timestamp == 0) {
+                assert(context.op == 0);
+                assert(context.state_machine.pulse.expire_pending_transfers.timestamp_next ==
+                    TimestampRange.timestamp_max);
+
+                break :pulse_needed false;
+            }
+            assert(TimestampRange.valid(context.state_machine.prepare_timestamp));
+
+            break :pulse_needed context.state_machine.pulse_needed(
+                context.state_machine.prepare_timestamp,
+            );
+        };
 
         // Pulse is executed in a best-effort manner
         // after committing the current pipelined operation.
@@ -1348,16 +1360,14 @@ const TestContext = struct {
     fn pulse(context: *TestContext) void {
         assert(context.state == .idle);
 
-        if (context.state_machine.pulse_needed(context.state_machine.prepare_timestamp)) {
-            const operation = vsr.Operation.pulse.cast(StateMachine.Operation);
-            const reply = context.raw_request(
-                operation,
-                &.{},
-                undefined, // Not used by pulses.
-            );
-            assert(reply.len == 0);
-            context.commit_timestamp_expected = context.state_machine.prepare_timestamp;
-        }
+        const operation = vsr.Operation.pulse.cast(StateMachine.Operation);
+        const reply = context.raw_request(
+            operation,
+            &.{},
+            undefined, // Not used by pulses.
+        );
+        assert(reply.len == 0);
+        context.commit_timestamp_expected = context.state_machine.prepare_timestamp;
     }
 
     fn raw_request(
@@ -1366,8 +1376,8 @@ const TestContext = struct {
         message_body: []align(constants.cache_line_size) const u8,
         output_buffer: *align(constants.cache_line_size) [constants.message_body_size_max]u8,
     ) []align(constants.cache_line_size) const u8 {
-        assert(context.op > 0);
-        defer context.op += 1;
+        maybe(context.op == 0);
+        context.op += 1;
 
         assert(context.state == .idle);
         defer assert(context.state == .idle);
@@ -2026,6 +2036,48 @@ test "expire_pending_transfers: multiple pulses" {
         \\ commit lookup_accounts
         \\
         \\ tick 1 nanoseconds // To force another pulse.
+        \\ lookup_account A1  0  0  0  0  _
+        \\ lookup_account A2  0  0  0  0  _
+        \\ commit lookup_accounts
+    );
+}
+
+test "expire_pending_transfers: expiry not before expires_at" {
+    try check(
+        \\ account A1  0  0  0  0  _  _  _ _ L1 C1   _   _   _ _ _ _ _ _ created
+        \\ account A2  0  0  0  0  _  _  _ _ L1 C1   _   _   _ _ _ _ _ _ created
+        \\ commit create_accounts
+
+        // Pending transfer expires at 2000000003.
+        \\ transfer   T1 A1 A2    10  _  _  _  _    2 L1 C1   _ PEN   _   _   _   _  _ _ _ _ _ created
+        \\ commit create_transfers
+
+        // Each pulse can expire at most 30 transfers.
+        \\ tick 29 nanoseconds
+
+        // Two pending transfers that expire at the same timestamp 2000000033.
+        \\ transfer   T2 A1 A2    10  _  _  _  _    2 L1 C1   _ PEN   _   _   _   _  _ _ _ _ _ created
+        \\ commit create_transfers
+        \\
+        \\ tick 999999999 nanoseconds
+        \\
+        \\ transfer   T3 A1 A2    10  _  _  _  _    1 L1 C1   _ PEN   _   _   _   _  _ _ _ _ _ created
+        \\ commit create_transfers
+
+        // After the tick, `prepare_timestamp` will be 2000000003.
+        // Only T1 should expire, although the state machine will advance
+        // `prepare_timestamp` to 2000000033 to accommodate a full batch
+        // of possible expirations.
+        \\ tick 999999970 nanoseconds
+        \\
+        \\ lookup_account A1 20  0  0  0  _
+        \\ lookup_account A2  0  0 20  0  _
+        \\ commit lookup_accounts
+
+        // After another tick, `prepare_timestamp` will be 2000000033 + 1,
+        // T2 and T3 must expire.
+        \\ tick 1 nanoseconds
+        \\
         \\ lookup_account A1  0  0  0  0  _
         \\ lookup_account A2  0  0  0  0  _
         \\ commit lookup_accounts

@@ -19,6 +19,7 @@ const Tracer = Storage.Tracer;
 const SuperBlock = @import("vsr/superblock.zig").SuperBlockType(Storage);
 const Grid = @import("vsr/grid.zig").GridType(Storage);
 const fixtures = @import("testing/fixtures.zig");
+const TimestampRange = @import("lsm/timestamp_range.zig").TimestampRange;
 const MiB = stdx.MiB;
 
 const Ratio = stdx.PRNG.Ratio;
@@ -27,6 +28,8 @@ const ratio = stdx.PRNG.ratio;
 const log = std.log.scoped(.state_machine_fuzz);
 
 const batch_request_limit = 30;
+// Maximum ordinary clock step (expiry-driven jumps can be larger).
+const time_step_max_ns = 3 * std.time.ns_per_s;
 
 pub fn main(gpa: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
     const stats = try run(gpa, args.seed, args.events_max orelse 1000);
@@ -52,6 +55,78 @@ const RunStats = struct {
     transfers: std.EnumArray(tb.CreateTransferStatus.Ordered, u64) = .initFill(0),
     expiration_pulses: u64 = 0,
     expiration_transfers: u64 = 0,
+};
+
+// Keep recent pending-transfer deadlines to bias the clock toward expiration boundaries.
+const ExpiryTimes = struct {
+    timestamps: stdx.RingBufferType(u64, .{ .array = batch_request_limit }) = .init(),
+
+    fn add(self: *ExpiryTimes, timestamp: u64) void {
+        if (self.timestamps.full()) _ = self.timestamps.pop().?;
+        self.timestamps.push_assume_capacity(timestamp);
+    }
+
+    fn elapsed(
+        self: *const ExpiryTimes,
+        prng: *stdx.PRNG,
+        operation: World.StateMachine.Operation,
+        input: []align(constants.cache_line_size) const u8,
+        prepare_timestamp: u64,
+    ) u64 {
+        if (self.timestamps.empty()) return 0;
+        // Sample physical slots to preserve seed behavior when the ring wraps around.
+        const timestamps = self.timestamps.buffer[0..self.timestamps.count];
+        const expiry = timestamps[prng.index(timestamps)];
+        switch (operation) {
+            .pulse => {
+                // Probe just before, at, and after expiry, plus the end of a generated batch.
+                const offsets = [_]i64{ -1, 0, 1, batch_request_limit - 1, batch_request_limit };
+                const offset = offsets[prng.index(&offsets)];
+                const target: u64 = @intCast(@as(i128, expiry) + offset);
+
+                // World.prepare() adds one tick, pulse preparation reserves a full batch.
+                const minimum = prepare_timestamp + 1 +
+                    World.StateMachine.batch_max.create_transfers;
+
+                if (target < minimum) return 0;
+
+                log.debug("expiry clock: pulse target={} expiry={}", .{ target, expiry });
+
+                return target - minimum;
+            },
+            .create_transfers => {
+                // Try to make a new pending transfer expire at an already recorded deadline.
+                const decoder = MultiBatchDecoder.init(input, .{
+                    .element_size = @sizeOf(tb.Transfer),
+                }) catch unreachable;
+
+                const transfers = stdx.bytes_as_slice(.exact, tb.Transfer, decoder.payload);
+                const commit_timestamp_min = prepare_timestamp + 1 + transfers.len;
+
+                for (transfers, 0..) |transfer, index| {
+                    if (!transfer.flags.pending or
+                        transfer.flags.imported or
+                        transfer.timeout == 0)
+                    {
+                        continue;
+                    }
+                    if (expiry < transfer.timeout_ns()) continue;
+
+                    const transfer_timestamp = expiry - transfer.timeout_ns();
+                    // Each subsequent transfer adds one tick to the request's commit timestamp.
+                    const commit_timestamp = transfer_timestamp + transfers.len - index - 1;
+                    if (commit_timestamp < commit_timestamp_min) continue;
+
+                    log.debug("expiry clock: create target={} event={} expiry={}", .{
+                        commit_timestamp, index, expiry,
+                    });
+                    return commit_timestamp - commit_timestamp_min;
+                }
+                return 0;
+            },
+            else => return 0,
+        }
+    }
 };
 
 // Main and coverage tests use the same generation, import bias, and time advancement.
@@ -80,6 +155,16 @@ fn run(gpa: std.mem.Allocator, seed: u64, events_max: usize) !RunStats {
 
     // Count final reply statuses, including successful creates and linked-event rollbacks.
     var stats: RunStats = .{};
+
+    var expiry_times: ExpiryTimes = .{};
+
+    // Leave room for every request's ordinary time step and prepare delta after an expiry jump.
+    const prepare_delta_max: u64 = @max(
+        World.StateMachine.batch_max.create_accounts,
+        World.StateMachine.batch_max.create_transfers,
+    );
+    const expiry_timestamp_max = TimestampRange.timestamp_max -
+        events_max * (time_step_max_ns + 1 + prepare_delta_max);
 
     for (0..events_max) |_| {
         defer world.tick();
@@ -123,7 +208,16 @@ fn run(gpa: std.mem.Allocator, seed: u64, events_max: usize) !RunStats {
             .milliseconds_100 => 100 * std.time.ns_per_ms,
             .milliseconds_900 => 900 * std.time.ns_per_ms,
             .second => std.time.ns_per_s,
-            .seconds_3 => 3 * std.time.ns_per_s,
+            .seconds_step_max => time_step_max_ns,
+            .expiry => @min(
+                expiry_times.elapsed(
+                    &prng,
+                    operation,
+                    request_buffer[0..size],
+                    world.state_machine.prepare_timestamp,
+                ),
+                expiry_timestamp_max -| world.state_machine.prepare_timestamp,
+            ),
         };
 
         world.prepare(operation, request_buffer[0..size], elapsed_ns);
@@ -149,12 +243,18 @@ fn run(gpa: std.mem.Allocator, seed: u64, events_max: usize) !RunStats {
                 }
             },
             .create_transfers => {
+                var events_decoder = MultiBatchDecoder.init(request_buffer[0..size], .{
+                    .element_size = @sizeOf(tb.Transfer),
+                }) catch unreachable;
                 var decoder = MultiBatchDecoder.init(reply_buffer[0..reply_size], .{
                     .element_size = @sizeOf(tb.CreateTransferResult),
                 }) catch unreachable;
                 var watermark = cdc_timestamp_before;
                 while (decoder.pop()) |batch| {
-                    for (stdx.bytes_as_slice(.exact, tb.CreateTransferResult, batch)) |result| {
+                    const events = stdx.bytes_as_slice(.exact, tb.Transfer, events_decoder.pop().?);
+                    const results = stdx.bytes_as_slice(.exact, tb.CreateTransferResult, batch);
+                    assert(events.len == results.len);
+                    for (results, events) |result, event| {
                         const status = result.status.to_ordered();
                         stats.transfers.set(status, stats.transfers.get(status) + 1);
                         // Failed/exists events do not insert CDC. Linked rollbacks are
@@ -168,9 +268,14 @@ fn run(gpa: std.mem.Allocator, seed: u64, events_max: usize) !RunStats {
                                 @panic("created transfer regressed CDC timestamp");
                             }
                             watermark = result.timestamp;
+                            if (event.flags.pending and event.timeout > 0) {
+                                const expiry = result.timestamp + event.timeout_ns();
+                                expiry_times.add(expiry);
+                            }
                         }
                     }
                 }
+                assert(events_decoder.pop() == null);
             },
             else => {},
         }
@@ -487,7 +592,14 @@ pub fn int_edge_biased(prng: *stdx.PRNG, comptime T: type) T {
     return prng.range_inclusive(T, bias_min, bias_max);
 }
 
-const TimeStep = enum { zero, milliseconds_100, milliseconds_900, second, seconds_3 };
+const TimeStep = enum {
+    zero,
+    milliseconds_100,
+    milliseconds_900,
+    second,
+    seconds_step_max,
+    expiry,
+};
 
 const Options = struct {
     operation_weights: stdx.PRNG.EnumWeightsType(World.StateMachine.Operation),
@@ -932,17 +1044,15 @@ test "options swarm coverage" {
 
     var accounts_covered = std.EnumArray(tb.CreateAccountStatus, bool).initFill(false);
     var transfers_covered = std.EnumArray(tb.CreateTransferStatus.Ordered, bool).initFill(false);
-    // Selected against 1,000 operations per seed; each seed adds status coverage.
+    // Selected from seeds 0..1024 against 1,000 operations per seed; each adds status coverage.
     const seeds = [_]u64{
-        34, // Broad account and transfer validation coverage.
-        14, // Imported timeout, pending amounts, posting, and expiration.
-        158, // Already voided, pending debit overflow, and duplicate user_data_128.
-        87, // Maximum account ID, imported credit timestamp, and posted credit overflow.
-        48, // Total credit and debit overflow.
-        194, // Maximum debit account ID and timeout overflow.
-        32, // Duplicate ledger.
-        144, // Maximum pending ID.
-        234, // Maximum credit account ID.
+        985, // Broad validation coverage, posting, and expiration.
+        51, // Imported timestamps, closing, duplicate code, and credit/posted debit overflow.
+        142, // Duplicate ledger/user_data_128, voiding, pending amount/code, and debit overflow.
+        871, // Maximum account ID, imported credit timestamp, and posted credit overflow.
+        525, // Maximum credit account and transfer IDs.
+        111, // Maximum debit account ID.
+        153, // Maximum pending ID.
     };
     for (seeds) |seed| {
         defer assert(arena.reset(.retain_capacity));

@@ -457,12 +457,14 @@ pub const AccountingAuditor = struct {
 
     /// Expire pending transfers that have not been posted or voided.
     pub fn expire_pending_transfers(self: *AccountingAuditor, timestamp: u64) void {
-        assert(self.timestamp < timestamp);
-        defer self.timestamp = timestamp;
+        const expires_at_max: u64 = timestamp - StateMachine.batch_max.create_transfers;
+        assert(TimestampRange.valid(expires_at_max));
+        assert(self.timestamp < expires_at_max);
+        defer self.timestamp = expires_at_max;
 
         var expired_count: u32 = 0;
         while (self.pending_expiries.peek()) |expiration| {
-            if (timestamp < expiration.expires_at) break;
+            if (expires_at_max < expiration.expires_at) break;
             defer _ = self.pending_expiries.pop();
 
             // Ignore the transfer if it was already posted/voided.
