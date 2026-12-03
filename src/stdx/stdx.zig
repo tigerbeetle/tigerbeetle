@@ -12,6 +12,7 @@ pub const BitSetType = @import("bit_set.zig").BitSetType;
 pub const IOPSType = @import("iops.zig").IOPSType;
 pub const BoundedArrayType = @import("bounded_array.zig").BoundedArrayType;
 pub const PRNG = @import("prng.zig");
+pub const Histogram = @import("histogram.zig");
 pub const RingBufferType = @import("ring_buffer.zig").RingBufferType;
 pub const Bench = @import("benchmark/bench.zig");
 pub const perf = @import("benchmark/perf.zig");
@@ -27,13 +28,22 @@ pub const OnceType = @import("once.zig").OnceType;
 pub const once = @import("once.zig").once;
 
 pub const aegis = @import("vendored/aegis.zig");
+pub const fuzz = @import("testing/fuzz.zig");
 pub const Flags = @import("flags.zig");
 pub const memory_lock_allocated = @import("mlock.zig").memory_lock_allocated;
+pub const os = @import("os.zig");
 pub const posix = @import("posix.zig");
 pub const Shell = @import("shell.zig");
 pub const unshare = @import("unshare.zig");
 pub const windows = @import("windows.zig");
 pub const radix_sort = @import("radix.zig").sort;
+pub const io = @import("io.zig");
+pub const IO = io.IO;
+pub const IOEpoll = io.IOEpoll;
+pub const IOTest = io.IOTest;
+pub const PriorityQueueType = @import("priority_queue.zig").PriorityQueueType;
+pub const QueueType = @import("queue.zig").QueueType;
+pub const StackType = @import("stack.zig").StackType;
 
 pub const Instant = @import("time_units.zig").Instant;
 pub const Duration = @import("time_units.zig").Duration;
@@ -43,6 +53,8 @@ pub const Time = @import("time.zig").Time;
 pub const TimeOS = @import("time.zig").TimeOS;
 pub const TimeSim = @import("time.zig").TimeSim;
 pub const Timer = @import("time.zig").Timer;
+
+pub const Process = @import("process.zig");
 
 const net = @import("./net.zig");
 pub const IPAddress = net.IPAddress;
@@ -1026,37 +1038,6 @@ pub fn unexpected_errno(label: []const u8, err: std.posix.system.E) std.posix.Un
     return error.Unexpected;
 }
 
-/// Fills `buffer` with cryptographically secure random bytes from the OS.
-///
-/// Panics if the OS fails to provide entropy, like Zig 0.14's `std.crypto.random`. Unlike this,
-/// `io.random` silently falls back to a predictable seed (pid, time, and an ASLR address).
-pub fn crypto_random_bytes(io: std.Io, buffer: []u8) void {
-    const cancel_protection = io.swapCancelProtection(.blocked);
-    defer _ = io.swapCancelProtection(cancel_protection);
-
-    io.randomSecure(buffer) catch |err| switch (err) {
-        error.Canceled => unreachable,
-        error.EntropyUnavailable => @panic("crypto_random_bytes: entropy unavailable"),
-    };
-}
-
-/// Returns a cryptographically random integer, see `crypto_random_bytes`.
-pub fn crypto_random_int(io: std.Io, comptime T: type) T {
-    var buffer: [@sizeOf(T)]u8 = undefined;
-    crypto_random_bytes(io, &buffer);
-    return std.mem.readInt(T, &buffer, .little);
-}
-
-pub fn crypto_u128(io: std.Io) u128 {
-    const value = crypto_random_int(io, u128);
-
-    // Broken CSPRNG is the likeliest explanation for zero or all ones.
-    assert(value != 0);
-    assert(value != std.math.maxInt(u128));
-
-    return value;
-}
-
 /// NB: intended for parsing CLI arguments where we care to preserve the user-specified unit.
 /// Use `size: u64` for all other use-cases.
 pub const ByteSize = struct {
@@ -1225,23 +1206,31 @@ pub fn term_from_status(status: u32) std.process.Child.Term {
         Term{ .unknown = status };
 }
 
+pub const Casing = enum {
+    camel_case,
+    kebab_case,
+    pascal_case,
+    snake_case,
+    upper_case,
+};
+
 /// Converts a snake_case identifier to another identifier case at comptime.
 pub fn to_case(
     comptime snake_case: []const u8,
-    comptime case: enum { camelCase, @"kebab-case", PascalCase, UPPER_CASE },
+    comptime case: Casing,
 ) []const u8 {
     return comptime blk: {
         var output: [snake_case.len]u8 = undefined;
         switch (case) {
-            .@"kebab-case" => {
+            .kebab_case => {
                 for (snake_case, 0..) |byte, index| output[index] = if (byte == '_') '-' else byte;
                 break :blk comptime_slice(&output, snake_case.len);
             },
-            .UPPER_CASE => {
+            .upper_case => {
                 const len = std.ascii.upperString(output[0..], snake_case).len;
                 break :blk comptime_slice(&output, len);
             },
-            .camelCase, .PascalCase => {
+            .camel_case, .pascal_case => {
                 var len: usize = 0;
                 var iterator = std.mem.tokenizeScalar(u8, snake_case, '_');
                 while (iterator.next()) |word| {
@@ -1251,25 +1240,35 @@ pub fn to_case(
                 }
 
                 output[0] = switch (case) {
-                    .camelCase => std.ascii.toLower(output[0]),
-                    .PascalCase => std.ascii.toUpper(output[0]),
-                    .@"kebab-case", .UPPER_CASE => unreachable,
+                    .camel_case => std.ascii.toLower(output[0]),
+                    .pascal_case => std.ascii.toUpper(output[0]),
+                    .kebab_case, .snake_case, .upper_case => unreachable,
                 };
 
                 break :blk comptime_slice(&output, len);
             },
+            .snake_case => unreachable,
         }
     };
 }
 
 test "to_case" {
-    try std.testing.expectEqualStrings("createAccounts", to_case("create_accounts", .camelCase));
-    try std.testing.expectEqualStrings("CreateTransfers", to_case("create_transfers", .PascalCase));
-    try std.testing.expectEqualStrings("user-data-128", to_case("user_data_128", .@"kebab-case"));
-    try std.testing.expectEqualStrings(
-        "GET_ACCOUNT_BALANCES",
-        to_case("get_account_balances", .UPPER_CASE),
-    );
+    try std.testing.expectEqualStrings("createAccounts", to_case(
+        "create_accounts",
+        .camel_case,
+    ));
+    try std.testing.expectEqualStrings("CreateTransfers", to_case(
+        "create_transfers",
+        .pascal_case,
+    ));
+    try std.testing.expectEqualStrings("user-data-128", to_case(
+        "user_data_128",
+        .kebab_case,
+    ));
+    try std.testing.expectEqualStrings("GET_ACCOUNT_BALANCES", to_case(
+        "get_account_balances",
+        .upper_case,
+    ));
 }
 
 /// Utility for print-if debugging, a-la Rust's dbg! macro.
@@ -1293,17 +1292,23 @@ comptime {
     _ = @import("bounded_array.zig");
     _ = @import("flags.zig");
     _ = @import("huge_page_allocator.zig");
+    _ = @import("io/test.zig");
     _ = @import("iops.zig");
     _ = @import("mutex.zig");
     _ = @import("net.zig");
     _ = @import("once.zig");
     _ = @import("prng.zig");
+    _ = @import("priority_queue.zig");
+    _ = @import("histogram.zig");
+    _ = @import("queue.zig");
     _ = @import("radix.zig");
     _ = @import("radix_benchmark.zig");
     _ = @import("ring_buffer.zig");
     _ = @import("shell.zig");
     _ = @import("sort_test.zig");
+    _ = @import("stack.zig");
     _ = @import("stdx.zig");
+    _ = @import("testing/fuzz.zig");
     _ = @import("testing/snaptest.zig");
     _ = @import("time.zig");
     _ = @import("time_units.zig");

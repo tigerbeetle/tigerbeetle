@@ -39,17 +39,25 @@ pub fn tests(shell: *Shell, gpa: std.mem.Allocator, options: struct {
         else => unreachable,
     }
 
-    try shell.env.put("TIGERBEETLE_BINARY", options.tigerbeetle);
+    {
+        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
+            .development = true,
+            .prebuilt = options.tigerbeetle,
+        });
+        defer tmp_beetle.deinit(gpa);
+        errdefer tmp_beetle.log_stderr();
 
-    try shell.exec("go test", .{});
+        try shell.env.put("TB_ADDRESS", tmp_beetle.port_str);
+        try shell.exec("go test", .{});
+    }
 
-    inline for (.{ "basic", "two-phase", "two-phase-many", "walkthrough" }) |sample| {
+    inline for (.{ "basic", "two-phase", "walkthrough" }) |sample| {
         log.info("testing sample '{s}'", .{sample});
 
         try shell.pushd("./samples/" ++ sample);
         defer shell.popd();
 
-        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io, &shell.env, .{
+        var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
             .development = true,
             .prebuilt = options.tigerbeetle,
         });
@@ -74,7 +82,7 @@ pub fn validate_release_sample(shell: *Shell, gpa: std.mem.Allocator, options: s
     release: []const u8,
     tigerbeetle: []const u8,
 }) !void {
-    var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io, &shell.env, .{
+    var tmp_beetle = try TmpTigerBeetle.init(gpa, shell.io_std, &shell.env, .{
         .development = true,
         .prebuilt = options.tigerbeetle,
     });

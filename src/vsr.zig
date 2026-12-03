@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const math = std.math;
 const assert = std.debug.assert;
 const maybe = stdx.maybe;
@@ -13,9 +14,7 @@ test {
 // Note that we don't promise any stability of these interfaces yet.
 pub const cdc = @import("cdc/runner.zig");
 pub const constants = @import("constants.zig");
-pub const io = @import("io.zig");
-pub const queue = @import("queue.zig");
-pub const stack = @import("stack.zig");
+pub const configs = @import("config.zig").configs;
 pub const message_buffer = @import("message_buffer.zig");
 pub const message_bus = @import("message_bus.zig");
 pub const message_pool = @import("message_pool.zig");
@@ -39,10 +38,11 @@ pub const lsm = .{
     .TimestampRange = @import("lsm/timestamp_range.zig").TimestampRange,
 };
 pub const testing = .{
+    .StateCheckerType = @import("testing/cluster/state_checker.zig").StateCheckerType,
     .cluster = @import("testing/cluster.zig"),
-    .random_int_exponential = @import("testing/fuzz.zig").random_int_exponential,
+    .random_int_exponential = stdx.fuzz.random_int_exponential,
     .IdPermutation = @import("testing/id.zig").IdPermutation,
-    .parse_seed = @import("testing/fuzz.zig").parse_seed,
+    .parse_seed = stdx.fuzz.parse_seed,
     .fixtures = @import("testing/fixtures.zig"),
 };
 pub const ewah = @import("ewah.zig").ewah;
@@ -57,6 +57,7 @@ pub const format = @import("vsr/replica_format.zig").format;
 pub const Status = @import("vsr/replica.zig").Status;
 pub const SyncStage = @import("vsr/sync.zig").Stage;
 pub const SyncTarget = @import("vsr/sync.zig").Target;
+pub const ClientIO = if (builtin.target.os.tag == .linux) stdx.IOEpoll else stdx.IO;
 pub const ClientType = @import("vsr/client.zig").ClientType;
 pub const Clock = @import("vsr/clock.zig").Clock;
 pub const GridType = @import("vsr/grid.zig").GridType;
@@ -87,6 +88,7 @@ pub const multiversion = @import("multiversion.zig");
 pub const ReleaseList = multiversion.ReleaseList;
 pub const Release = multiversion.Release;
 pub const ReleaseTriple = multiversion.ReleaseTriple;
+pub const ChangelogIterator = @import("scripts/changelog.zig").ChangelogIterator;
 
 pub const ProcessType = enum { replica, client };
 pub const Peer = union(enum) {

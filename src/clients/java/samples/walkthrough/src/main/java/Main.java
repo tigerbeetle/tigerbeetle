@@ -13,7 +13,7 @@ public final class Main {
         // section:client
         String replicaAddress = System.getenv("TB_ADDRESS");
         byte[] clusterID = UInt128.asBytes(0);
-        String[] replicaAddresses = new String[] {replicaAddress == null ? "3000" : replicaAddress};
+        String replicaAddresses = replicaAddress == null ? "3000" : replicaAddress;
         try (var client = new Client(clusterID, replicaAddresses)) {
             // Use client
         }
@@ -128,7 +128,6 @@ public final class Main {
                 transfers.setLedger(1);
                 transfers.setCode(1);
                 transfers.setFlags(TransferFlags.NONE);
-                transfers.setTimeout(0);
 
                 CreateTransferResultBatch transferResults = client.createTransfers(transfers);
                 // Results handling omitted.

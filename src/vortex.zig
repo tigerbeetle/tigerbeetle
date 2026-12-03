@@ -90,21 +90,21 @@ pub fn main(init: std.process.Init) !void {
         log.warn("not testing upgrades", .{});
     }
 
-    const seed = args.seed orelse stdx.crypto_random_int(init.io, u64);
-    var prng = stdx.PRNG.from_seed(seed);
-
     const shell = try stdx.Shell.create(gpa, init.io, init.environ_map);
     defer shell.destroy();
 
+    const seed = args.seed orelse shell.io.crypto_random_int(u64);
+    var prng = stdx.PRNG.from_seed(seed);
+
     const output_directory_relative = args.directory orelse (try shell.create_tmp_dir());
     const output_directory = try std.Io.Dir.cwd().realPathFileAlloc(
-        shell.io,
+        shell.io_std,
         output_directory_relative,
         shell.arena.allocator(),
     );
     defer {
         if (args.directory == null) {
-            shell.cwd.deleteTree(shell.io, output_directory) catch |err| {
+            shell.cwd.deleteTree(shell.io_std, output_directory) catch |err| {
                 log.err("error deleting tree: {}", .{err});
             };
         }
@@ -120,9 +120,9 @@ pub fn main(init: std.process.Init) !void {
     log.info("done", .{});
 }
 
-fn setup_log(io: std.Io, log_path: []const u8) !void {
-    const log_file = try std.Io.Dir.cwd().createFile(io, log_path, .{});
-    defer log_file.close(io);
+fn setup_log(io_std: std.Io, log_path: []const u8) !void {
+    const log_file = try std.Io.Dir.cwd().createFile(io_std, log_path, .{});
+    defer log_file.close(io_std);
 
     // Redirect stderr to the file.
     switch (std.posix.errno(std.os.linux.dup2(log_file.handle, std.posix.STDERR_FILENO))) {
@@ -197,7 +197,7 @@ fn scenario_upgrade(
     output_directory: []const u8,
 ) !void {
     const replica_count = 3;
-    const duration_max = stdx.Duration.seconds(200);
+    const duration_max = stdx.Duration.seconds(300);
     const tick_ms = 10;
     const ticks_max = duration_max.to_ms() / tick_ms;
 
@@ -249,11 +249,8 @@ fn scenario_upgrade(
         } else if (supervisor.replicas[replica_index].state == .running and crash) {
             try supervisor.replica_terminate(@intCast(replica_index));
         }
-    }
-
-    if (!supervisor.workload_done()) {
-        return error.WorkloadIncomplete;
-    }
+        if (supervisor.workload_done()) break;
+    } else return error.WorkloadIncomplete;
 }
 
 fn scenario_recover(

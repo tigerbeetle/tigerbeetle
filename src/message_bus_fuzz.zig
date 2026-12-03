@@ -21,7 +21,7 @@ const MessageBus = vsr.message_bus.MessageBusType(IO);
 const MessagePool = vsr.message_pool.MessagePool;
 const Message = MessagePool.Message;
 const MessageBuffer = @import("./message_buffer.zig").MessageBuffer;
-const fuzz = @import("testing/fuzz.zig");
+const fuzz = stdx.fuzz;
 const ratio = stdx.PRNG.ratio;
 const Ratio = stdx.PRNG.Ratio;
 const TimeOS = stdx.TimeOS;
@@ -79,7 +79,13 @@ pub fn main(gpa: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
     var message_pool = try MessagePool.init_capacity(gpa, 128);
     defer message_pool.deinit(gpa);
 
+    // Each bus has one accept completion and each connection has send/recv completions.
+    const connections_max = replica_count * (replica_count + @as(usize, clients_limit)) +
+        @as(usize, clients_count) * replica_count;
     var io = try IO.init(gpa, .{
+        // Each node has an `accept_completion` and a `next_tick_resume_completion`.
+        // In addition, each connection has a `recv` completion and a `send` completion.
+        .completions_max = node_count * 2 + 2 * connections_max,
         .seed = prng.int(u64),
         .recv_partial_probability = ratio(prng.int_inclusive(u64, 10), 10),
         .recv_error_probability = ratio(prng.range_inclusive(u64, 1, 2), 10),
@@ -416,7 +422,7 @@ const IO = struct {
     // We can't specify io/linux.zig since it won't compile on windows, which means that we are
     // potentially using different error sets for different OS's, which means that fuzzer seeds are
     // only reproducible on the same OS.
-    const RealIO = @import("io.zig").IO;
+    const RealIO = stdx.IO;
     pub const AcceptError = RealIO.AcceptError;
     pub const CloseError = RealIO.CloseError;
     pub const ConnectError = RealIO.ConnectError;
@@ -426,9 +432,10 @@ const IO = struct {
     pub const NextTickSource = RealIO.NextTickSource;
     pub const socket_t = i32;
     pub const fd_t = i32;
-    const EventQueue = std.PriorityQueue(Event, void, Event.less_than);
+    const EventQueue = stdx.PriorityQueueType(Event, Event.less_than);
 
     pub const Options = struct {
+        completions_max: usize,
         seed: u64 = 0,
         recv_partial_probability: Ratio,
         recv_error_probability: Ratio,
@@ -467,7 +474,7 @@ const IO = struct {
         ready_at: stdx.Instant,
         completion: *Completion,
 
-        fn less_than(_: void, a: Event, b: Event) std.math.Order {
+        fn less_than(a: Event, b: Event) std.math.Order {
             return std.math.order(a.ready_at.ns, b.ready_at.ns);
         }
     };
@@ -497,7 +504,7 @@ const IO = struct {
     };
 
     pub fn init(gpa: std.mem.Allocator, options: Options) !IO {
-        var events = EventQueue.initContext({});
+        var events = try EventQueue.init(gpa, options.completions_max);
         errdefer events.deinit(gpa);
 
         return .{
@@ -782,8 +789,8 @@ const IO = struct {
         if (io.prng.chance(io.options.shutdown_error_probability)) {
             return io.prng.error_uniform(posix.ShutdownError);
         } else {
-            if (how == .both or how == .recv) io.connections.getPtr(socket).?.shutdown_recv = false;
-            if (how == .both or how == .send) io.connections.getPtr(socket).?.shutdown_send = false;
+            if (how == .both or how == .recv) io.connections.getPtr(socket).?.shutdown_recv = true;
+            if (how == .both or how == .send) io.connections.getPtr(socket).?.shutdown_send = true;
         }
     }
 
@@ -812,8 +819,7 @@ const IO = struct {
         fd: fd_t,
     ) void {
         // There are no pending operations on this socket.
-        var events = io.events.iterator();
-        while (events.next()) |event| {
+        for (io.events.items) |event| {
             switch (event.completion.operation) {
                 inline .accept, .connect, .recv, .send => |data| assert(data.socket != fd),
                 .close => |data| assert(data.fd != fd),
@@ -925,10 +931,10 @@ const IO = struct {
 
         const jitter_mean = 1_000;
         const jitter = fuzz.random_int_exponential(&io.prng, u64, jitter_mean);
-        io.events.push(io.gpa, .{
+        io.events.push(.{
             .completion = completion,
             .ready_at = io.tick_instant().add(.{ .ns = (nanoseconds -| jitter_mean) + jitter }),
-        }) catch @panic("OOM");
+        });
     }
 
     pub const NextTickResult = void;
@@ -947,10 +953,10 @@ const IO = struct {
             .callback = .{ .next_tick = callback },
             .operation = .next_tick,
         };
-        io.events.push(io.gpa, .{
+        io.events.push(.{
             .completion = completion,
             .ready_at = io.tick_instant(),
-        }) catch @panic("OOM");
+        });
     }
 
     fn tick_instant(io: *const IO) stdx.Instant {
@@ -960,9 +966,9 @@ const IO = struct {
     fn enqueue(io: *IO, completion: *Completion) void {
         const tick_ns = constants.tick_ms * std.time.ns_per_ms;
         const delay_ns = fuzz.random_int_exponential(&io.prng, u64, 10 * tick_ns);
-        io.events.push(io.gpa, .{
+        io.events.push(.{
             .completion = completion,
             .ready_at = io.tick_instant().add(.{ .ns = delay_ns }),
-        }) catch @panic("OOM");
+        });
     }
 };

@@ -43,11 +43,8 @@ This document is primarily a reference guide to
 the client. Below are various sample projects demonstrating
 features of TigerBeetle.
 
-* [Basic](/src/clients/node/samples/basic/): Create two accounts and transfer an amount between them.
-* [Two-Phase Transfer](/src/clients/node/samples/two-phase/): Create two accounts and start a pending transfer between
-them, then post the transfer.
-* [Many Two-Phase Transfers](/src/clients/node/samples/two-phase-many/): Create two accounts and start a number of pending transfers
-between them, posting and voiding alternating transfers.
+* [Basic](/src/clients/node/samples/basic/): Shows how to move amounts between two accounts.
+* [Two-Phase Transfer](/src/clients/node/samples/two-phase/): Shows how to start a two-phase pending transfer and complete it.
 
 ### Sidenote: `BigInt`
 TigerBeetle uses 64-bit integers for many fields while JavaScript's
@@ -78,14 +75,22 @@ environment variable and defaults to port `3000`.
 ```javascript
 const client = createClient({
   cluster_id: 0n,
-  replica_addresses: [process.env.TB_ADDRESS || "3000"],
+  replica_addresses: process.env.TB_ADDRESS || "3000",
 });
 ```
 
-The following are valid addresses:
-* `3000` (interpreted as `127.0.0.1:3000`)
-* `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
-* `127.0.0.1` (interpreted as `127.0.0.1:3001`, `3001` is the default port)
+ The addresses string must contain each replica's address, separated
+ by commas (with no surrounding spaces).
+
+ **The order of addresses must correspond to the order of replicas.**
+
+ The following are valid addresses:
+ * `3000` (interpreted as `127.0.0.1:3000`)
+ * `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
+ * `127.0.0.1` (interpreted as `127.0.0.1:3001`, where `3001` is the default port)
+ * `3000,3001,3002` (interpreted as three replicas on `127.0.0.1` using different ports)
+ * `10.0.0.1:3001,10.0.0.2:3001,10.0.0.3:3002` (interpreted as three replicas on
+   different IP addresses and ports)
 
 ## Creating Accounts
 
@@ -124,7 +129,7 @@ reference](https://docs.tigerbeetle.com/reference/account#flags).
 
 To toggle behavior for an account, combine enum values stored in the
 `AccountFlags` object (in TypeScript it is an actual enum) with
-bitwise-or:
+bitwise-or. Here are a few examples:
 
 * `AccountFlags.linked`
 * `AccountFlags.debits_must_not_exceed_credits`
@@ -250,8 +255,8 @@ for (let i = 0; i < account_results.length; i++) {
 
 To handle errors you can either 1) exactly match error codes returned
 from `client.createAccounts` with enum values in the
-`CreateAccountError` object, or you can 2) look up the error code in
-the `CreateAccountError` object for a human-readable string.
+`CreateAccountStatus` object, or you can 2) look up the error code in
+the `CreateAccountStatus` object for a human-readable string.
 
 ## Account Lookup
 
@@ -360,7 +365,7 @@ const transfers = [{
   timestamp: 0n,
 }];
 
-const transfers_results = await client.createTransfers(batch);
+const transfers_results = await client.createTransfers(transfers);
 for (let i = 0; i < transfers_results.length; i++) {
   switch (transfers_results[i].status) {
     case CreateTransferStatus.created:
@@ -378,8 +383,8 @@ for (let i = 0; i < transfers_results.length; i++) {
 
 To handle errors you can either 1) exactly match error codes returned
 from `client.createTransfers` with enum values in the
-`CreateTransferError` object, or you can 2) look up the error code in
-the `CreateTransferError` object for a human-readable string.
+`CreateTransferStatus` object, or you can 2) look up the error code in
+the `CreateTransferStatus` object for a human-readable string.
 
 ## Batching
 
@@ -402,7 +407,7 @@ const batch = []; // Array of transfer to create.
 const BATCH_SIZE = 8189;
 for (let i = 0; i < batch.length; i += BATCH_SIZE) {
   const transfers_results = await client.createTransfers(
-    batch.slice(i, Math.min(batch.length, BATCH_SIZE)),
+    batch.slice(i, i + BATCH_SIZE),
   );
   // Results handling omitted.
 }
@@ -424,7 +429,7 @@ reference](https://docs.tigerbeetle.com/reference/transfer#flags).
 
 To toggle behavior for a transfer, combine enum values stored in the
 `TransferFlags` object (in TypeScript it is an actual enum) with
-bitwise-or:
+bitwise-or. Here are a few examples:
 
 * `TransferFlags.linked`
 * `TransferFlags.pending`
@@ -718,7 +723,7 @@ have the `linked` flag set as this would leave a chain
 open-ended. Multiple chains or individual events may coexist within a
 batch to succeed or fail independently.
 
-Events within a chain are executed within order, or are rolled back on
+Events within a chain are executed in order, or are rolled back on
 error, so that the effect of each event in the chain is visible to the
 next, and so that the chain is either visible or invisible as a unit
 to subsequent events after the chain. The event that was the first to
@@ -777,8 +782,8 @@ const historical_transfers = []; // Loaded from an external source.
 
 // First, load and import all accounts with their timestamps from the historical source.
 const accounts = [];
-for (let index = 0; i < historical_accounts.length; i++) {
-  let account = historical_accounts[i];
+for (let index = 0; index < historical_accounts.length; index++) {
+  let account = historical_accounts[index];
   // Set a unique and strictly increasing timestamp.
   historical_timestamp += 1;
   account.timestamp = historical_timestamp;
@@ -798,12 +803,12 @@ const account_results = await client.createAccounts(accounts);
 
 // Then, load and import all transfers with their timestamps from the historical source.
 const transfers = [];
-for (let index = 0; i < historical_transfers.length; i++) {
-  let transfer = historical_transfers[i];
+for (let index = 0; index < historical_transfers.length; index++) {
+  let transfer = historical_transfers[index];
   // Set a unique and strictly increasing timestamp.
   historical_timestamp += 1;
   transfer.timestamp = historical_timestamp;
-  // Set the account as `imported`.
+  // Set the transfer as `imported`.
   transfer.flags = TransferFlags.imported;
   // To ensure atomicity, the entire batch (except the last event in the chain)
   // must be `linked`.

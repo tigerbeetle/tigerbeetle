@@ -25,7 +25,7 @@ const SuperBlockType = @import("superblock.zig").SuperBlockType;
 const Caller = @import("superblock.zig").Caller;
 const SuperBlock = SuperBlockType(Storage);
 const fixtures = @import("../testing/fixtures.zig");
-const fuzz = @import("../testing/fuzz.zig");
+const fuzz = stdx.fuzz;
 const stdx = @import("stdx");
 const ratio = stdx.PRNG.ratio;
 
@@ -81,7 +81,10 @@ fn run_fuzz(gpa: std.mem.Allocator, seed: u64, transitions_count_total: usize) !
     var storage = try fixtures.init_storage(gpa, storage_options);
     defer storage.deinit(gpa);
 
-    var storage_verify = try fixtures.init_storage(gpa, storage_options);
+    var storage_verify_options = storage_options;
+    storage_verify_options.seed = prng.int(u64);
+
+    var storage_verify = try fixtures.init_storage(gpa, storage_verify_options);
     defer storage_verify.deinit(gpa);
 
     var superblock = try fixtures.init_superblock(gpa, &storage, .{
@@ -216,7 +219,8 @@ const Environment = struct {
     /// and the quorum never regresses.
     fn tick(env: *Environment) !void {
         assert(env.pending.count() <= 2);
-        assert(env.superblock.storage.reads.count() + env.superblock.storage.writes.count() <= 1);
+        assert(env.superblock.storage.reads.items.len +
+            env.superblock.storage.writes.items.len <= 1);
         assert(!env.pending.contains(.format));
         assert(!env.pending.contains(.open));
         assert(!env.pending_verify);

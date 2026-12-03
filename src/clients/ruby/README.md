@@ -49,11 +49,8 @@ This document is primarily a reference guide to
 the client. Below are various sample projects demonstrating
 features of TigerBeetle.
 
-* [Basic](/src/clients/ruby/samples/basic/): Create two accounts and transfer an amount between them.
-* [Two-Phase Transfer](/src/clients/ruby/samples/two-phase/): Create two accounts and start a pending transfer between
-them, then post the transfer.
-* [Many Two-Phase Transfers](/src/clients/ruby/samples/two-phase-many/): Create two accounts and start a number of pending transfers
-between them, posting and voiding alternating transfers.
+* [Basic](/src/clients/ruby/samples/basic/): Shows how to move amounts between two accounts.
+* [Two-Phase Transfer](/src/clients/ruby/samples/two-phase/): Shows how to start a two-phase pending transfer and complete it.
 
 ## Creating a Client
 
@@ -117,10 +114,18 @@ TigerBeetle::Client.open(cluster_id: 0, replica_addresses: "3000") do |client|
 end
 ```
 
-The following are valid addresses:
-* `3000` (interpreted as `127.0.0.1:3000`)
-* `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
-* `127.0.0.1` (interpreted as `127.0.0.1:3001`, `3001` is the default port)
+ The addresses string must contain each replica's address, separated
+ by commas (with no surrounding spaces).
+
+ **The order of addresses must correspond to the order of replicas.**
+
+ The following are valid addresses:
+ * `3000` (interpreted as `127.0.0.1:3000`)
+ * `127.0.0.1:3000` (interpreted as `127.0.0.1:3000`)
+ * `127.0.0.1` (interpreted as `127.0.0.1:3001`, where `3001` is the default port)
+ * `3000,3001,3002` (interpreted as three replicas on `127.0.0.1` using different ports)
+ * `10.0.0.1:3001,10.0.0.2:3001,10.0.0.3:3002` (interpreted as three replicas on
+   different IP addresses and ports)
 
 ## Creating Accounts
 
@@ -157,7 +162,8 @@ these flags in the [Accounts
 reference](https://docs.tigerbeetle.com/reference/account#flags).
 
 To toggle behavior for an account, combine constants from the
-`TigerBeetle::AccountFlags` module with bitwise-or:
+`TigerBeetle::AccountFlags` module with bitwise-or. Here are a few
+examples:
 
 * `AccountFlags::LINKED`
 * `AccountFlags::DEBITS_MUST_NOT_EXCEED_CREDITS`
@@ -372,7 +378,8 @@ the [Transfers
 reference](https://docs.tigerbeetle.com/reference/transfer#flags).
 
 To toggle behavior for a transfer, combine constants from the
-`TigerBeetle::TransferFlags` module with bitwise-or:
+`TigerBeetle::TransferFlags` module with bitwise-or. Here are a few
+examples:
 
 * `TransferFlags::LINKED`
 * `TransferFlags::PENDING`
@@ -629,7 +636,7 @@ have the `linked` flag set as this would leave a chain
 open-ended. Multiple chains or individual events may coexist within a
 batch to succeed or fail independently.
 
-Events within a chain are executed within order, or are rolled back on
+Events within a chain are executed in order, or are rolled back on
 error, so that the effect of each event in the chain is visible to the
 next, and so that the chain is either visible or invisible as a unit
 to subsequent events after the chain. The event that was the first to

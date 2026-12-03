@@ -18,7 +18,7 @@ func main() {
 	if len(tbAddress) == 0 {
 		tbAddress = "3000"
 	}
-	client, err := NewClient(ToUint128(0), []string{tbAddress})
+	client, err := NewClient(ToUint128(0), tbAddress)
 	if err != nil {
 		log.Printf("Error creating client: %s", err)
 		return
@@ -452,7 +452,7 @@ func main() {
 				Imported: true,
 				// To ensure atomicity, the entire batch (except the last event in the chain)
 				// must be `linked`.
-				Linked: index < len(historicalAccounts)-1,
+				Linked: index < len(historicalTransfers)-1,
 			}.ToUint16()
 
 			transfersBatch = append(transfersBatch, transfer)

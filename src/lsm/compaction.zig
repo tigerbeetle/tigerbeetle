@@ -43,7 +43,7 @@ const stdx = @import("stdx");
 const maybe = stdx.maybe;
 const vsr = @import("../vsr.zig");
 const trace = @import("../trace.zig");
-const StackType = @import("../stack.zig").StackType;
+const StackType = stdx.StackType;
 const IOPSType = stdx.IOPSType;
 const GridType = @import("../vsr/grid.zig").GridType;
 const BlockPtr = @import("../vsr/grid.zig").BlockPtr;
@@ -1408,7 +1408,7 @@ pub fn CompactionType(comptime Tree: type, comptime Storage: type) type {
                 &read.grid_read,
                 table_ref.table_info.address,
                 table_ref.table_info.checksum,
-                .{ .cache_read = true, .cache_write = true },
+                .cache_lookup_and_admit,
             );
         }
 
@@ -1495,7 +1495,7 @@ pub fn CompactionType(comptime Tree: type, comptime Storage: type) type {
                 &read.grid_read,
                 value_block_address,
                 value_block_checksum.value,
-                .{ .cache_read = true, .cache_write = true },
+                .cache_lookup_no_admit,
             );
         }
 
