@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn main_async() -> Result<(), Box<dyn std::error::Error>> {
-    println!("hello world");
+    println!("Import OK!");
     Ok(())
 }
 
@@ -242,7 +242,7 @@ for (index, result) in account_results.into_iter().enumerate() {
     match result.status {
         tb::CreateAccountStatus::Created => {
             println!(
-                "Batch account at {} successfully created with timestamp {}",
+                "Batch account at {} successfully created with timestamp {}.",
                 index, result.timestamp
             );
         }
@@ -254,7 +254,7 @@ for (index, result) in account_results.into_iter().enumerate() {
         }
         _ => {
             eprintln!(
-                "Batch account at {} failed to create: {:?}",
+                "Batch account at {} failed to create: {:?}.",
                 index, result.status
             );
         }
@@ -353,7 +353,7 @@ for (index, result) in transfer_results.into_iter().enumerate() {
     match result.status {
         tb::CreateTransferStatus::Created => {
             println!(
-                "Batch transfer at {} successfully created with timestamp {}",
+                "Batch transfer at {} successfully created with timestamp {}.",
                 index, result.timestamp
             );
         }
@@ -365,7 +365,7 @@ for (index, result) in transfer_results.into_iter().enumerate() {
         }
         _ => {
             eprintln!(
-                "Batch transfer at {} failed to create: {:?}",
+                "Batch transfer at {} failed to create: {:?}.",
                 index, result.status
             );
         }
