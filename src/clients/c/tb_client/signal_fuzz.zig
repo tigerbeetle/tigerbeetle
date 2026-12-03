@@ -2,9 +2,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const Signal = @import("./signal.zig").Signal;
-const vsr = @import("../../../vsr.zig");
 const stdx = @import("stdx");
-const IO = vsr.ClientIO;
+const IO = stdx.IO;
 const fuzz = stdx.fuzz;
 
 const threads_limit = 8;

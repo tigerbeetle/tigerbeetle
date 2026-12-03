@@ -63,7 +63,7 @@ const seed_benchmark: u64 = 42;
 
 const mode: enum { smoke, benchmark } =
     // See build.zig for how this is ultimately determined.
-    if (@import("test_options").benchmark) .benchmark else .smoke;
+    if (@import("stdx_options").benchmark) .benchmark else .smoke;
 
 seed: u64,
 time: Time = .{},

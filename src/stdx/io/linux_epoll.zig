@@ -21,6 +21,8 @@ const common = @import("./common.zig");
 const QueueType = @import("../queue.zig").QueueType;
 
 pub const IO = struct {
+    pub const sector_size = common.sector_size;
+
     epoll_fd: posix.fd_t,
     timer_fd: posix.fd_t,
     timer_expiry: ?stdx.Instant = null,
