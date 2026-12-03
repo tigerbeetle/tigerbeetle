@@ -19,6 +19,7 @@ const Tracer = Storage.Tracer;
 const SuperBlock = @import("vsr/superblock.zig").SuperBlockType(Storage);
 const Grid = @import("vsr/grid.zig").GridType(Storage);
 const fixtures = @import("testing/fixtures.zig");
+const TimestampRange = @import("lsm/timestamp_range.zig").TimestampRange;
 const MiB = stdx.MiB;
 
 const Ratio = stdx.PRNG.Ratio;
@@ -27,6 +28,8 @@ const ratio = stdx.PRNG.ratio;
 const log = std.log.scoped(.state_machine_fuzz);
 
 const batch_request_limit = 30;
+// Maximum ordinary clock step (expiry-driven jumps can be larger).
+const time_step_max_ns = 3 * std.time.ns_per_s;
 
 pub fn main(gpa: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
     const stats = try run(gpa, args.seed, args.events_max orelse 1000);
@@ -155,6 +158,14 @@ fn run(gpa: std.mem.Allocator, seed: u64, events_max: usize) !RunStats {
 
     var expiry_times: ExpiryTimes = .{};
 
+    // Leave room for every request's ordinary time step and prepare delta after an expiry jump.
+    const prepare_delta_max: u64 = @max(
+        World.StateMachine.batch_max.create_accounts,
+        World.StateMachine.batch_max.create_transfers,
+    );
+    const expiry_timestamp_max = TimestampRange.timestamp_max -
+        events_max * (time_step_max_ns + 1 + prepare_delta_max);
+
     for (0..events_max) |_| {
         defer world.tick();
 
@@ -197,12 +208,15 @@ fn run(gpa: std.mem.Allocator, seed: u64, events_max: usize) !RunStats {
             .milliseconds_100 => 100 * std.time.ns_per_ms,
             .milliseconds_900 => 900 * std.time.ns_per_ms,
             .second => std.time.ns_per_s,
-            .seconds_3 => 3 * std.time.ns_per_s,
-            .expiry => expiry_times.elapsed(
-                &prng,
-                operation,
-                request_buffer[0..size],
-                world.state_machine.prepare_timestamp,
+            .seconds_step_max => time_step_max_ns,
+            .expiry => @min(
+                expiry_times.elapsed(
+                    &prng,
+                    operation,
+                    request_buffer[0..size],
+                    world.state_machine.prepare_timestamp,
+                ),
+                expiry_timestamp_max -| world.state_machine.prepare_timestamp,
             ),
         };
 
@@ -578,7 +592,14 @@ pub fn int_edge_biased(prng: *stdx.PRNG, comptime T: type) T {
     return prng.range_inclusive(T, bias_min, bias_max);
 }
 
-const TimeStep = enum { zero, milliseconds_100, milliseconds_900, second, seconds_3, expiry };
+const TimeStep = enum {
+    zero,
+    milliseconds_100,
+    milliseconds_900,
+    second,
+    seconds_step_max,
+    expiry,
+};
 
 const Options = struct {
     operation_weights: stdx.PRNG.EnumWeightsType(World.StateMachine.Operation),
