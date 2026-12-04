@@ -64,6 +64,10 @@ pub const Storage = struct {
         write_latency_min: Duration = .{ .ns = 0 },
         /// Average number of ticks it may take to write data. Must be >= write_latency_min.
         write_latency_mean: Duration = .{ .ns = 0 },
+        /// Minimum number of ticks it may take to flush (fsync) completed writes.
+        flush_latency_min: Duration = .{ .ns = 0 },
+        /// Average number of ticks it may take to flush. Must be >= flush_latency_min.
+        flush_latency_mean: Duration = .{ .ns = 0 },
 
         /// Chance out of 100 that a read will corrupt a sector, if the target memory is within
         /// a faulty area of this replica.
@@ -126,10 +130,9 @@ pub const Storage = struct {
     };
 
     pub const Flush = struct {
-        next_tick: NextTick,
-        storage: *Storage,
-        callback: *const fn (write: *Storage.Flush) void,
+        callback: *const fn (flush: *Storage.Flush) void,
         writes_completed: u64,
+        ready_at: Instant,
     };
 
     pub const NextTick = struct {
@@ -201,6 +204,9 @@ pub const Storage = struct {
         writes_persisted: u64 = 0,
     } = .{},
 
+    /// There is at most one flush at a time, so we don't need a queue.
+    flush: ?*Storage.Flush = null,
+
     ticks: u64 = 0,
     next_tick_queue: QueueType(NextTick) = QueueType(NextTick).init(.{
         .name = "storage_next_tick",
@@ -211,6 +217,7 @@ pub const Storage = struct {
         assert(options.size <= constants.storage_size_limit_max);
         assert(options.write_latency_mean.ns >= options.write_latency_min.ns);
         assert(options.read_latency_mean.ns >= options.read_latency_min.ns);
+        assert(options.flush_latency_mean.ns >= options.flush_latency_min.ns);
         if (options.fault_atlas != null) assert(options.replica_index != null);
 
         const prng = stdx.PRNG.from_seed(options.seed);
@@ -290,6 +297,7 @@ pub const Storage = struct {
         while (storage.reads.pop()) |_| {}
         storage.next_tick_queue.reset();
         storage.durable = .{};
+        storage.flush = null;
 
         assert(storage.writes.items.len == 0);
         assert(storage.reads.items.len == 0);
@@ -380,6 +388,11 @@ pub const Storage = struct {
             const write = storage.writes.pop().?;
             storage.write_sectors_finish(write);
             advanced = true;
+        } else if (storage.flush) |flush| {
+            if (flush.ready_at.ns <= storage.tick_instant().ns) {
+                storage.flush_sectors_finish(flush);
+                advanced = true;
+            }
         }
 
         // Process the queues in a single loop, since their callbacks may append to each other.
@@ -696,25 +709,31 @@ pub const Storage = struct {
         flush: *Storage.Flush,
     ) void {
         assert(!storage.completed_writes_flushed());
+        assert(storage.flush == null);
 
         flush.* = .{
-            .next_tick = undefined,
-            .storage = storage,
             .callback = callback,
             .writes_completed = storage.durable.writes_completed,
+            .ready_at = storage.tick_instant().add(storage.flush_latency()),
         };
-        // We don't use `.lsm` as the source, which may get cancelled if grid is reset.
-        storage.on_next_tick(.vsr, flush_sectors_callback, &flush.next_tick);
+        storage.flush = flush;
     }
 
-    fn flush_sectors_callback(next_tick: *NextTick) void {
-        const flush: *Storage.Flush = @fieldParentPtr("next_tick", next_tick);
+    fn flush_sectors_finish(storage: *Storage, flush: *Storage.Flush) void {
+        assert(storage.flush == flush);
+        assert(flush.writes_completed <= storage.durable.writes_completed);
+        assert(storage.durable.writes_persisted < flush.writes_completed);
 
-        assert(flush.writes_completed <= flush.storage.durable.writes_completed);
-        assert(flush.storage.durable.writes_persisted < flush.writes_completed);
-
-        flush.storage.durable.writes_persisted = flush.writes_completed;
+        storage.flush = null;
+        storage.durable.writes_persisted = flush.writes_completed;
         flush.callback(flush);
+    }
+
+    fn flush_latency(storage: *Storage) Duration {
+        return storage.latency(
+            storage.options.flush_latency_min,
+            storage.options.flush_latency_mean,
+        );
     }
 
     fn read_latency(storage: *Storage) Duration {

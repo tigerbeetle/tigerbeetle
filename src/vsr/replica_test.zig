@@ -1351,6 +1351,45 @@ test "Cluster: sync: using View from durable checkpoint" {
     try expectEqual(b2.op_checkpoint(), checkpoint_2);
 }
 
+test "Cluster: sync: checkpoint flush pending when View arrives" {
+    // B2 flushes at checkpoint_1, and the flush is still pending when the View from the durable
+    // checkpoint_2 arrives. The flush callback must not resume the commit canceled by state sync.
+
+    const t = try TestContext.init(.{ .replica_count = 3 });
+    defer t.deinit();
+
+    var c = t.clients(.{});
+
+    var b2 = t.replica(.B2);
+    const b2_storage = &t.cluster.storages[b2.replicas.get(0)];
+    const b2_replica = &t.cluster.replicas[b2.replicas.get(0)];
+
+    // Run for a few ticks to ensure all replicas transition to normal status.
+    t.run();
+
+    try c.request(checkpoint_1_trigger - 1, checkpoint_1_trigger - 1);
+    try expectEqual(b2.commit(), checkpoint_1_trigger - 1);
+
+    // B2's checkpoint 1 flush is slower than the cluster reaching checkpoint 2.
+    b2_storage.options.flush_latency_min = .ms(60_000);
+    b2_storage.options.flush_latency_mean = .ms(60_000);
+
+    // Ensure B2 uses the View that A0 sends on checkpoint durability to initiate state sync.
+    b2_replica.repair_sync_timeout.stop();
+
+    try c.request(checkpoint_2_prepare_ok_max + 1, checkpoint_2_prepare_ok_max + 1);
+    try expectEqual(b2.op_checkpoint(), 0);
+
+    b2_storage.options.flush_latency_min = .{ .ns = 0 };
+    b2_storage.options.flush_latency_mean = .{ .ns = 0 };
+    b2_replica.repair_sync_timeout.start();
+
+    t.run();
+
+    try expectEqual(b2.op_checkpoint(), checkpoint_2);
+    try expectEqual(b2.commit(), checkpoint_2_prepare_ok_max + 1);
+}
+
 test "Cluster: sync: checkpoint from a newer view" {
     // B1 appends (but does not commit) prepares across a checkpoint boundary.
     // Then the cluster truncates those prepares and commits past the checkpoint trigger.

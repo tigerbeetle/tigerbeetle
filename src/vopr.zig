@@ -203,6 +203,8 @@ pub fn main(init: std.process.Init) !void {
         \\          read_latency_mean={f}
         \\          write_latency_min={f}
         \\          write_latency_mean={f}
+        \\          flush_latency_min={f}
+        \\          flush_latency_mean={f}
         \\          read_fault_probability={f}
         \\          write_fault_probability={f}
         \\          crash_probability={f}
@@ -234,6 +236,8 @@ pub fn main(init: std.process.Init) !void {
         options.storage.read_latency_mean,
         options.storage.write_latency_min,
         options.storage.write_latency_mean,
+        options.storage.flush_latency_min,
+        options.storage.flush_latency_mean,
         options.storage.read_fault_probability,
         options.storage.write_fault_probability,
         options.replica_crash_probability,
@@ -465,6 +469,7 @@ fn options_swarm(prng: *stdx.PRNG) Simulator.Options {
 
     const read_latency_min = range_inclusive_ms(prng, 0, 30);
     const write_latency_min = range_inclusive_ms(prng, 0, 30);
+    const flush_latency_min = range_inclusive_ms(prng, 0, 100);
     const storage_options: Cluster.Storage.Options = .{
         .size = cluster_options.storage_size_limit,
         .seed = prng.int(u64),
@@ -472,6 +477,8 @@ fn options_swarm(prng: *stdx.PRNG) Simulator.Options {
         .read_latency_mean = range_inclusive_ms(prng, read_latency_min, 100),
         .write_latency_min = write_latency_min,
         .write_latency_mean = range_inclusive_ms(prng, write_latency_min, 1_000),
+        .flush_latency_min = flush_latency_min,
+        .flush_latency_mean = range_inclusive_ms(prng, flush_latency_min, 1_000),
         .read_fault_probability = ratio(prng.range_inclusive(u8, 0, 10), 100),
         .write_fault_probability = ratio(prng.range_inclusive(u8, 0, 10), 100),
         .write_misdirect_probability = ratio(prng.range_inclusive(u8, 0, 10), 100),
@@ -594,6 +601,8 @@ fn options_performance(prng: *stdx.PRNG) Simulator.Options {
         .read_latency_mean = .{ .ns = 0 },
         .write_latency_min = .{ .ns = 0 },
         .write_latency_mean = .{ .ns = 0 },
+        .flush_latency_min = .{ .ns = 0 },
+        .flush_latency_mean = .{ .ns = 0 },
         .read_fault_probability = Ratio.zero(),
         .write_fault_probability = Ratio.zero(),
         .write_misdirect_probability = Ratio.zero(),
