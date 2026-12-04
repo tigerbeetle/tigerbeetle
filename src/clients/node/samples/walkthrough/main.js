@@ -147,7 +147,7 @@ async function main() {
           console.error(`Batch account at ${i} already exists with timestamp ${account_results[i].timestamp}.`);
           break;
         default:
-          console.error(`Batch account at ${i} failed to create: ${account_results[i].status}`);
+          console.error(`Batch account at ${i} failed to create: ${account_results[i].status}.`);
           break;
       }
     }
@@ -241,7 +241,7 @@ async function main() {
           console.error(`Batch transfer at ${i} already exists with timestamp ${transfers_results[i].timestamp}.`);
           break;
         default:
-          console.error(`Batch transfer at ${i} failed to create: ${transfers_results[i].status}`);
+          console.error(`Batch transfer at ${i} failed to create: ${transfers_results[i].status}.`);
           break;
       }
     }

@@ -230,7 +230,7 @@ for i, result := range accountResults {
 	case AccountExists:
 		log.Printf("Batch account at %d already exists with timestamp %d.", i, result.Timestamp)
 	default:
-		log.Printf("Batch account at %d failed to create: %s", i, result.Status)
+		log.Printf("Batch account at %d failed to create: %s.", i, result.Status)
 	}
 }
 ```
@@ -330,7 +330,7 @@ for i, result := range transferResults {
 	case TransferExists:
 		log.Printf("Batch transfer at %d already exists with timestamp %d.", i, result.Timestamp)
 	default:
-		log.Printf("Batch transfer at %d failed to create: %s", i, result.Status)
+		log.Printf("Batch transfer at %d failed to create: %s.", i, result.Status)
 	}
 }
 ```

@@ -107,7 +107,7 @@ using (var client = new Client(clusterID, addresses))
                     Console.WriteLine($"Batch account at {i} already exists with timestamp {accountResults[i].Timestamp}.");
                     break;
                 default:
-                    Console.WriteLine($"Batch account at {i} failed to create: {accountResults[i].Status}");
+                    Console.WriteLine($"Batch account at {i} failed to create: {accountResults[i].Status}.");
                     break;
             }
         }
@@ -198,7 +198,7 @@ using (var client = new Client(clusterID, addresses))
                     Console.WriteLine($"Batch transfer at {i} already exists with timestamp {transferResults[i].Timestamp}.");
                     break;
                 default:
-                    Console.WriteLine($"Batch transfer at {i} failed to create: {transferResults[i].Status}");
+                    Console.WriteLine($"Batch transfer at {i} failed to create: {transferResults[i].Status}.");
                     break;
             }
         }
