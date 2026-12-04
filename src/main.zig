@@ -129,6 +129,7 @@ const World = struct {
 
     pub fn step(world: *World) !void {
         const action = try world.frng.weighted(.{
+            .crash = 1,
             .request = 1,
             .kill = 1,
             .message = 1,
@@ -136,6 +137,9 @@ const World = struct {
             .persist = 1,
         });
         switch (action) {
+            .crash => {
+                try world.crash();
+            },
             .request => {
                 try world.request();
             },
@@ -156,6 +160,22 @@ const World = struct {
         const replica = try world.frng.index(world.replicas);
         try world.replicas[replica].local().pipeline.persist(world.frng);
         world.replicas[replica].commit();
+    }
+
+    fn crash(world: *World) !void {
+        const replica = &world.replicas[try world.frng.index(world.replicas)];
+        for (&replica.state, 0..) |*replica_state, replica_index| {
+            if (replica_index != replica.replica) {
+                replica_state.* = .{};
+            }
+        }
+
+        for (&replica.local().pipeline.entry, replica.local().pipeline.ok) |*entry, ok| {
+            if (!ok and try world.frng.boolean()) {
+                entry.* = .reserved;
+            }
+        }
+        // TODO: do rotation once we forgett last committed.
     }
 
     fn request(world: *World) !void {
@@ -226,6 +246,7 @@ const Pipeline = struct {
         assert(pipeline.op_base <= entry.op);
         if (pipeline.op_head()) |head| {
             assert(entry.op == head + 1);
+            assert(entry.parent == pipeline.get(head).?.checksum);
         } else {
             assert(entry.op == pipeline.op_base);
         }
@@ -348,11 +369,15 @@ const Replica = struct {
                     // Do nothing!
                 } else {
                     // Fun!
+                    ours.* = theirs.*;
                 }
             }
         }
-
     }
+
+    // fn advance(replica: *Replica) void {
+    //
+    // }
 
     fn send(replica: *const Replica) Message {
         return .{
