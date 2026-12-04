@@ -30,17 +30,17 @@ pub const IO = struct {
     /// Completions that are ready to have their callbacks run.
     completed: QueueType(Completion) = .init(.{ .name = "io_completed", .verify_push = true }),
 
+    /// Track which sockets/fds are registered in epoll, and which events they are subscribed to.
+    /// (Does not cover timeout events).
+    ///
+    /// Does not include timeout or close events.
+    registered: QueueType(Completion) = .init(.{ .name = "io_registered", .verify_push = true }),
+
     stats: common.Stats = .{},
     time: stdx.TimeOS = .{},
 
     pub const TCPOptions = common.TCPOptions;
     pub const Stats = common.Stats;
-
-    const timerfd_epoll_tag: usize = 1;
-    comptime {
-        // alignments of Completion leaves the last bits available for pointer-tagging
-        assert(@alignOf(Completion) > timerfd_epoll_tag);
-    }
 
     pub fn init(entries: u12, flags: u32, io_std: ?std.Io) !IO {
         _ = io_std;
@@ -73,7 +73,7 @@ pub const IO = struct {
 
         var timer_event = linux.epoll_event{
             .events = linux.EPOLL.IN | linux.EPOLL.ERR | linux.EPOLL.HUP,
-            .data = .{ .ptr = timerfd_epoll_tag },
+            .data = .{ .fd = timer_fd },
         };
 
         switch (linux.errno(linux.epoll_ctl(
@@ -164,7 +164,14 @@ pub const IO = struct {
                 .close = .{ .fd = fd },
             },
         };
-        self.enqueue(completion);
+
+        const return_code = linux.close(fd);
+        // EINTR on close on Linux means the fd was closed; treat as success.
+        completion.result = switch (linux.errno(return_code)) {
+            .SUCCESS, .INTR => 0,
+            else => |err| -@as(i32, @intFromEnum(err)),
+        };
+        self.completed.push(completion);
     }
 
     pub const ConnectError = error{
@@ -374,7 +381,7 @@ pub const IO = struct {
             error.Unexpected => return error.Unexpected,
         };
         assert(event_fd != INVALID_EVENT);
-        errdefer std.os.close(event_fd);
+        errdefer posix.close(event_fd);
 
         return event_fd;
     }
@@ -436,7 +443,6 @@ pub const IO = struct {
     pub fn close_event(self: *IO, event: Event) void {
         assert(event != INVALID_EVENT);
         _ = self;
-
         posix.close(event);
     }
 
@@ -479,28 +485,13 @@ pub const IO = struct {
         assert(!completion.awaiting);
 
         switch (completion.operation) {
-            .close => self.enqueue_close(completion),
+            .close => unreachable,
             .connect => self.enqueue_connect(completion),
             .eventfd_read => self.enqueue_eventfd_read(completion),
             .recv => self.enqueue_recv(completion),
             .send => self.enqueue_send(completion),
             .timeout => self.enqueue_timeout(completion),
         }
-    }
-
-    fn enqueue_close(self: *IO, completion: *Completion) void {
-        assert(completion.io == self);
-        assert(completion.link.next == null);
-        assert(!completion.awaiting);
-
-        const operation = completion.operation.close;
-        const return_code = linux.close(operation.fd);
-        // EINTR on close on Linux means the fd was closed; treat as success.
-        completion.result = switch (linux.errno(return_code)) {
-            .SUCCESS, .INTR => 0,
-            else => |err| -@as(i32, @intFromEnum(err)),
-        };
-        self.completed.push(completion);
     }
 
     fn enqueue_connect(self: *IO, completion: *Completion) void {
@@ -521,7 +512,7 @@ pub const IO = struct {
             },
             // Connection in progress: wait for EPOLLOUT.
             .INPROGRESS => {
-                self.epoll_enqueue(completion, operation.socket, linux.EPOLL.OUT);
+                self.epoll_enqueue(completion, operation.socket);
             },
             else => |err| {
                 completion.result = -@as(i32, @intFromEnum(err));
@@ -550,7 +541,7 @@ pub const IO = struct {
                 },
                 .INTR => continue,
                 .AGAIN => {
-                    self.epoll_enqueue(completion, operation.fd, linux.EPOLL.IN);
+                    self.epoll_enqueue(completion, operation.fd);
                     return;
                 },
                 else => |err| {
@@ -585,7 +576,7 @@ pub const IO = struct {
                 },
                 .INTR => continue,
                 .AGAIN => {
-                    self.epoll_enqueue(completion, operation.socket, linux.EPOLL.IN);
+                    self.epoll_enqueue(completion, operation.socket);
                     return;
                 },
                 else => |err| {
@@ -620,7 +611,7 @@ pub const IO = struct {
                 },
                 .INTR => continue,
                 .AGAIN => {
-                    self.epoll_enqueue(completion, operation.socket, linux.EPOLL.OUT);
+                    self.epoll_enqueue(completion, operation.socket);
                     return;
                 },
                 else => |err| {
@@ -654,40 +645,34 @@ pub const IO = struct {
     }
 
     /// Register a completion with epoll and mark it in-flight.
-    fn epoll_enqueue(self: *IO, completion: *Completion, fd: posix.fd_t, events: u32) void {
+    fn epoll_enqueue(
+        self: *IO,
+        completion: *Completion,
+        fd: posix.fd_t,
+    ) void {
         assert(completion.io == self);
         assert(completion.link.next == null);
         assert(completion.operation != .timeout);
+        assert(completion.operation != .close);
         assert(!completion.awaiting);
 
-        var event = linux.epoll_event{
-            .events = events | linux.EPOLL.ERR | linux.EPOLL.HUP,
-            .data = .{ .ptr = @intFromPtr(completion) },
-        };
-        switch (linux.errno(linux.epoll_ctl(self.epoll_fd, linux.EPOLL.CTL_ADD, fd, &event))) {
-            .SUCCESS => {
-                completion.awaiting = true;
-            },
-            else => |err| {
-                completion.result = -@as(i32, @intFromEnum(err));
-                self.completed.push(completion);
-            },
-        }
-    }
+        const io = completion.io;
+        io.registered.push(completion);
 
-    /// Re-register a completion with epoll (used after spurious EAGAIN on epoll wakeup).
-    /// The completion remains in-flight; only the epoll registration is refreshed.
-    fn epoll_reregister(self: *IO, completion: *Completion, fd: posix.fd_t, events: u32) void {
-        assert(completion.io == self);
-        assert(completion.link.next == null);
-        assert(completion.operation != .timeout);
-        assert(!completion.awaiting);
+        var event = self.epoll_registration(fd);
+        assert(@popCount(event.events) >= 1);
+        assert(@popCount(event.events) <= 2);
 
-        var event = linux.epoll_event{
-            .events = events | linux.EPOLL.ERR | linux.EPOLL.HUP,
-            .data = .{ .ptr = @intFromPtr(completion) },
-        };
-        switch (linux.errno(linux.epoll_ctl(self.epoll_fd, linux.EPOLL.CTL_ADD, fd, &event))) {
+        switch (linux.errno(linux.epoll_ctl(
+            self.epoll_fd,
+            switch (@popCount(event.events)) {
+                1 => linux.EPOLL.CTL_ADD,
+                2 => linux.EPOLL.CTL_MOD,
+                else => unreachable,
+            },
+            fd,
+            &event,
+        ))) {
             .SUCCESS => {
                 completion.awaiting = true;
             },
@@ -721,7 +706,7 @@ pub const IO = struct {
     }
 
     fn process_epoll_event(self: *IO, event: linux.epoll_event) void {
-        if (event.data.ptr == timerfd_epoll_tag) {
+        if (event.data.fd == self.timer_fd) {
             assert(self.timer_expiry != null);
 
             const now = self.time.monotonic();
@@ -734,36 +719,64 @@ pub const IO = struct {
                 self.timer_arm(next.operation.timeout.expiry);
             }
         } else {
-            const completion: *Completion = @ptrFromInt(event.data.ptr);
-            assert(completion.awaiting);
-            assert(completion.operation != .timeout);
-            assert(completion.operation != .close);
-            assert(completion.io == self);
+            var registered_iterator = self.registered.iterate();
+            while (registered_iterator.next()) |completion| {
+                assert(completion.awaiting);
+                assert(completion.operation != .timeout);
+                assert(completion.operation != .close);
+                assert(completion.io == self);
 
-            // Remove from epoll. The fd is embedded in the operation.
-            const fd = operation_fd(completion);
-            const epoll_ctl_result = linux.epoll_ctl(self.epoll_fd, linux.EPOLL.CTL_DEL, fd, null);
-            switch (linux.errno(epoll_ctl_result)) {
-                .SUCCESS => {},
-                else => |err| std.debug.panic("epoll_ctl unexpected error: {}", .{err}),
-            }
-
-            completion.awaiting = false;
-
-            switch (completion.operation) {
-                .recv => self.process_recv(completion),
-                .send => self.process_send(completion),
-                .connect => self.process_connect(completion),
-                .eventfd_read => self.process_eventfd_read(completion),
-                .timeout => unreachable,
-                .close => unreachable,
+                if (event.data.fd == operation_fd(completion) and
+                    event.events & completion.operation.event() != 0)
+                {
+                    switch (completion.operation) {
+                        .recv => self.process_recv(completion),
+                        .send => self.process_send(completion),
+                        .connect => self.process_connect(completion),
+                        .eventfd_read => self.process_eventfd_read(completion),
+                        .timeout => unreachable,
+                        .close => unreachable,
+                    }
+                }
             }
         }
     }
 
+    fn process_done(self: *IO, completion: *Completion, result: i32) void {
+        assert(completion.awaiting);
+        assert(completion.operation != .timeout);
+        assert(completion.operation != .close);
+        assert(completion.io == self);
+
+        self.registered.remove(completion);
+
+        const socket = operation_fd(completion);
+        var event = self.epoll_registration(socket);
+        assert(@popCount(event.events) <= 1);
+
+        const epoll_ctl_result = linux.epoll_ctl(
+            self.epoll_fd,
+            switch (@popCount(event.events)) {
+                0 => linux.EPOLL.CTL_DEL,
+                1 => linux.EPOLL.CTL_MOD,
+                else => unreachable,
+            },
+            socket,
+            &event, // The event is ignored by CTL_DEL.
+        );
+        switch (linux.errno(epoll_ctl_result)) {
+            .SUCCESS => {},
+            else => |err| std.debug.panic("process_done: epoll_ctl unexpected error: {}", .{err}),
+        }
+
+        completion.awaiting = false;
+        completion.result = result;
+        self.completed.push(completion);
+    }
+
     fn process_eventfd_read(self: *IO, completion: *Completion) void {
         assert(completion.io == self);
-        assert(!completion.awaiting);
+        assert(completion.awaiting);
 
         const operation = completion.operation.eventfd_read;
         for (0..10_000) |_| {
@@ -774,18 +787,15 @@ pub const IO = struct {
             );
             switch (linux.errno(return_code)) {
                 .SUCCESS => {
-                    completion.result = @intCast(return_code);
-                    self.completed.push(completion);
+                    self.process_done(completion, @intCast(return_code));
                     return;
                 },
                 .INTR => continue,
                 .AGAIN => {
-                    self.epoll_reregister(completion, operation.fd, linux.EPOLL.IN);
                     return;
                 },
                 else => |err| {
-                    completion.result = -@as(i32, @intFromEnum(err));
-                    self.completed.push(completion);
+                    self.process_done(completion, -@as(i32, @intFromEnum(err)));
                     return;
                 },
             }
@@ -793,7 +803,7 @@ pub const IO = struct {
     }
 
     fn process_recv(self: *IO, completion: *Completion) void {
-        assert(!completion.awaiting);
+        assert(completion.awaiting);
 
         const operation = completion.operation.recv;
         for (0..10_000) |_| {
@@ -807,18 +817,16 @@ pub const IO = struct {
             );
             switch (linux.errno(return_code)) {
                 .SUCCESS => {
-                    completion.result = @intCast(return_code);
-                    self.completed.push(completion);
+                    self.process_done(completion, @intCast(return_code));
                     return;
                 },
                 .INTR => continue,
                 .AGAIN => {
-                    self.epoll_reregister(completion, operation.socket, linux.EPOLL.IN);
+                    // Still registered, nothing to do.
                     return;
                 },
                 else => |err| {
-                    completion.result = -@as(i32, @intFromEnum(err));
-                    self.completed.push(completion);
+                    self.process_done(completion, -@as(i32, @intFromEnum(err)));
                     return;
                 },
             }
@@ -826,7 +834,7 @@ pub const IO = struct {
     }
 
     fn process_send(self: *IO, completion: *Completion) void {
-        assert(!completion.awaiting);
+        assert(completion.awaiting);
 
         const operation = completion.operation.send;
         for (0..10_000) |_| {
@@ -840,18 +848,15 @@ pub const IO = struct {
             );
             switch (linux.errno(return_code)) {
                 .SUCCESS => {
-                    completion.result = @intCast(return_code);
-                    self.completed.push(completion);
+                    self.process_done(completion, @intCast(return_code));
                     return;
                 },
                 .INTR => continue,
                 .AGAIN => {
-                    self.epoll_reregister(completion, operation.socket, linux.EPOLL.OUT);
                     return;
                 },
                 else => |err| {
-                    completion.result = -@as(i32, @intFromEnum(err));
-                    self.completed.push(completion);
+                    self.process_done(completion, -@as(i32, @intFromEnum(err)));
                     return;
                 },
             }
@@ -859,7 +864,7 @@ pub const IO = struct {
     }
 
     fn process_connect(self: *IO, completion: *Completion) void {
-        assert(!completion.awaiting);
+        assert(completion.awaiting);
 
         const operation = completion.operation.connect;
 
@@ -878,15 +883,13 @@ pub const IO = struct {
 
         switch (linux.errno(return_code)) {
             .SUCCESS => {
-                completion.result = -@as(i32, @intCast(so_error));
-                self.completed.push(completion);
+                self.process_done(completion, -@as(i32, @intCast(so_error)));
             },
             .INTR => {
-                self.epoll_reregister(completion, operation.socket, linux.EPOLL.OUT);
+                // Nothing to do here; the event is still registered.
             },
             else => |err| {
-                completion.result = -@as(i32, @intFromEnum(err));
-                self.completed.push(completion);
+                self.process_done(completion, -@as(i32, @intFromEnum(err)));
             },
         }
     }
@@ -1042,6 +1045,27 @@ pub const IO = struct {
 
     pub fn sleep(duration: stdx.Duration) void {
         IOLinuxUring.sleep(duration);
+    }
+
+    fn epoll_registration(io: *const IO, fd: posix.fd_t) linux.epoll_event {
+        // linux.EPOLL.ERR and linux.EPOLL.HUP are included by default.
+        var events_bitset: u32 = 0;
+        var completion_iterator = io.registered.iterate();
+        while (completion_iterator.next()) |completion| {
+            if (operation_fd(completion) == fd) {
+                const event_type = completion.operation.event();
+                assert(@popCount(event_type) == 1);
+                assert(events_bitset & event_type == 0);
+
+                events_bitset |= event_type;
+            }
+        }
+        assert(@popCount(events_bitset) <= 2);
+
+        return .{
+            .events = events_bitset,
+            .data = .{ .fd = fd },
+        };
     }
 
     pub const Completion = struct {
@@ -1255,5 +1279,16 @@ pub const IO = struct {
             duration: stdx.Duration,
             expiry: stdx.Instant,
         },
+
+        fn event(operation: *const Operation) u32 {
+            return switch (operation.*) {
+                .connect => linux.EPOLL.OUT,
+                .eventfd_read => linux.EPOLL.IN,
+                .recv => linux.EPOLL.IN,
+                .send => linux.EPOLL.OUT,
+                .close => unreachable,
+                .timeout => unreachable,
+            };
+        }
     };
 };
