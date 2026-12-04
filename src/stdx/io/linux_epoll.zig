@@ -1,7 +1,7 @@
 //! Epoll-only IO backend for TigerBeetle client libraries.
 //!
 //! Clients only perform network I/O (TCP to replicas), so this backend uses:
-//! - epoll for all async operations (connect, send, recv, accept, eventfd reads)
+//! - epoll for all async operations (connect, send, recv, eventfd reads)
 //! - Synchronous syscalls for close
 //! - timerfd for timeout() operations
 //!
@@ -34,7 +34,6 @@ pub const IO = struct {
     time: stdx.TimeOS = .{},
 
     pub const TCPOptions = common.TCPOptions;
-    pub const ListenOptions = common.ListenOptions;
     pub const Stats = common.Stats;
 
     const timerfd_epoll_tag: usize = 1;
@@ -136,47 +135,6 @@ pub const IO = struct {
 
             completion.complete();
         }
-    }
-
-    pub const AcceptError = error{
-        WouldBlock,
-        FileDescriptorInvalid,
-        ConnectionAborted,
-        SocketNotListening,
-        ProcessFdQuotaExceeded,
-        SystemFdQuotaExceeded,
-        SystemResources,
-        FileDescriptorNotASocket,
-        OperationNotSupported,
-        PermissionDenied,
-        ProtocolFailure,
-    } || posix.UnexpectedError;
-
-    pub fn accept(
-        self: *IO,
-        comptime Context: type,
-        context: Context,
-        comptime callback: fn (
-            context: Context,
-            completion: *Completion,
-            result: AcceptError!socket_t,
-        ) void,
-        completion: *Completion,
-        socket: socket_t,
-    ) void {
-        completion.* = .{
-            .io = self,
-            .context = context,
-            .callback = erase_types(Context, AcceptError!socket_t, callback),
-            .operation = .{
-                .accept = .{
-                    .socket = socket,
-                    .address = undefined,
-                    .address_size = @sizeOf(posix.sockaddr),
-                },
-            },
-        };
-        self.enqueue(completion);
     }
 
     pub const CloseError = error{
@@ -502,30 +460,10 @@ pub const IO = struct {
         return fd;
     }
 
-    /// Creates a UDP socket that can be used for async operations with the IO instance.
-    pub fn open_socket_udp(self: *IO, family: stdx.IPAddress.Family) !socket_t {
-        _ = self;
-        return try posix.socket(
-            family.to_std(),
-            posix.SOCK.DGRAM | posix.SOCK.CLOEXEC | posix.SOCK.NONBLOCK,
-            posix.IPPROTO.UDP,
-        );
-    }
-
     /// Closes a socket opened by the IO instance.
     pub fn close_socket(self: *IO, socket: socket_t) void {
         _ = self;
         posix.close(socket);
-    }
-
-    /// Listen on the given TCP socket.
-    pub fn listen(
-        _: *IO,
-        fd: socket_t,
-        address: stdx.SocketAddress,
-        options: ListenOptions,
-    ) !stdx.SocketAddress {
-        return common.listen(fd, address, options);
     }
 
     pub fn shutdown(_: *IO, socket: socket_t, how: posix.ShutdownHow) posix.ShutdownError!void {
@@ -541,7 +479,6 @@ pub const IO = struct {
         assert(!completion.awaiting);
 
         switch (completion.operation) {
-            .accept => self.enqueue_accept(completion),
             .close => self.enqueue_close(completion),
             .connect => self.enqueue_connect(completion),
             .eventfd_read => self.enqueue_eventfd_read(completion),
@@ -549,39 +486,6 @@ pub const IO = struct {
             .send => self.enqueue_send(completion),
             .timeout => self.enqueue_timeout(completion),
         }
-    }
-
-    fn enqueue_accept(self: *IO, completion: *Completion) void {
-        assert(completion.io == self);
-        assert(completion.link.next == null);
-        assert(!completion.awaiting);
-
-        const operation = &completion.operation.accept;
-        for (0..10_000) |_| {
-            const return_code = linux.accept4(
-                operation.socket,
-                &operation.address.any,
-                &operation.address_size,
-                linux.SOCK.CLOEXEC | linux.SOCK.NONBLOCK,
-            );
-            switch (linux.errno(return_code)) {
-                .SUCCESS => {
-                    completion.result = @intCast(return_code);
-                    self.completed.push(completion);
-                    return;
-                },
-                .INTR => continue,
-                .AGAIN => {
-                    self.epoll_enqueue(completion, operation.socket, linux.EPOLL.IN);
-                    return;
-                },
-                else => |err| {
-                    completion.result = -@as(i32, @intFromEnum(err));
-                    self.completed.push(completion);
-                    return;
-                },
-            }
-        } else @panic("enqueue_accept: EINTR loop");
     }
 
     fn enqueue_close(self: *IO, completion: *Completion) void {
@@ -847,7 +751,6 @@ pub const IO = struct {
             completion.awaiting = false;
 
             switch (completion.operation) {
-                .accept => self.process_accept(completion),
                 .recv => self.process_recv(completion),
                 .send => self.process_send(completion),
                 .connect => self.process_connect(completion),
@@ -856,38 +759,6 @@ pub const IO = struct {
                 .close => unreachable,
             }
         }
-    }
-
-    fn process_accept(self: *IO, completion: *Completion) void {
-        assert(!completion.awaiting);
-
-        const operation = &completion.operation.accept;
-        for (0..10_000) |_| {
-            const return_code = linux.accept4(
-                operation.socket,
-                &operation.address.any,
-                &operation.address_size,
-                linux.SOCK.CLOEXEC | linux.SOCK.NONBLOCK,
-            );
-            switch (linux.errno(return_code)) {
-                .SUCCESS => {
-                    completion.result = @intCast(return_code);
-                    self.completed.push(completion);
-                    return;
-                },
-                .INTR => continue,
-                .AGAIN => {
-                    // Spurious wakeup: re-register with epoll.
-                    self.epoll_reregister(completion, operation.socket, linux.EPOLL.IN);
-                    return;
-                },
-                else => |err| {
-                    completion.result = -@as(i32, @intFromEnum(err));
-                    self.completed.push(completion);
-                    return;
-                },
-            }
-        } else @panic("process_accept: EINTR loop");
     }
 
     fn process_eventfd_read(self: *IO, completion: *Completion) void {
@@ -1126,7 +997,6 @@ pub const IO = struct {
     /// Returns the fd for operations registered with epoll.
     fn operation_fd(completion: *Completion) posix.fd_t {
         return switch (completion.operation) {
-            .accept => |operation| operation.socket,
             .close => unreachable,
             .connect => |operation| operation.socket,
             .eventfd_read => |operation| operation.fd,
@@ -1194,36 +1064,6 @@ pub const IO = struct {
 
         fn complete(completion: *Completion) void {
             switch (completion.operation) {
-                .accept => {
-                    const result: AcceptError!socket_t = blk: {
-                        if (completion.result < 0) {
-                            const err = switch (@as(posix.E, @enumFromInt(-completion.result))) {
-                                .INTR => {
-                                    completion.io.enqueue(completion);
-                                    return;
-                                },
-                                .AGAIN => error.WouldBlock,
-                                .BADF => error.FileDescriptorInvalid,
-                                .CONNABORTED => error.ConnectionAborted,
-                                .FAULT => unreachable,
-                                .INVAL => error.SocketNotListening,
-                                .MFILE => error.ProcessFdQuotaExceeded,
-                                .NFILE => error.SystemFdQuotaExceeded,
-                                .NOBUFS => error.SystemResources,
-                                .NOMEM => error.SystemResources,
-                                .NOTSOCK => error.FileDescriptorNotASocket,
-                                .OPNOTSUPP => error.OperationNotSupported,
-                                .PERM => error.PermissionDenied,
-                                .PROTO => error.ProtocolFailure,
-                                else => |errno| stdx.unexpected_errno("accept", errno),
-                            };
-                            break :blk err;
-                        } else {
-                            break :blk @intCast(completion.result);
-                        }
-                    };
-                    completion.callback(completion.context, completion, &result);
-                },
                 .close => {
                     const result: CloseError!void = blk: {
                         if (completion.result < 0) {
@@ -1392,11 +1232,6 @@ pub const IO = struct {
     };
 
     const Operation = union(enum) {
-        accept: struct {
-            socket: socket_t,
-            address: common.PosixAddress,
-            address_size: posix.socklen_t,
-        },
         close: struct {
             fd: fd_t,
         },
