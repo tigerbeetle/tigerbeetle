@@ -6,6 +6,7 @@ import tigerbeetle as tb
 print("Import OK!")
 
 # To enable debug logging, via Python's built in logging module:
+# import logging
 # logging.basicConfig(level=logging.DEBUG)
 # tb.configure_logging(debug=True)
 # endsection:imports
@@ -179,51 +180,53 @@ with tb.ClientSync(cluster_id=0, replica_addresses=os.getenv("TB_ADDRESS", "3000
 
     try:
         # section:create-transfers-errors
-        batch = [tb.Transfer(
-            id=1,
-            debit_account_id=102,
-            credit_account_id=103,
-            amount=10,
-            pending_id=0,
-            user_data_128=0,
-            user_data_64=0,
-            user_data_32=0,
-            timeout=0,
-            ledger=1,
-            code=720,
-            flags=0,
-            timestamp=0,
-        ),
+        batch = [
             tb.Transfer(
-            id=2,
-            debit_account_id=102,
-            credit_account_id=103,
-            amount=10,
-            pending_id=0,
-            user_data_128=0,
-            user_data_64=0,
-            user_data_32=0,
-            timeout=0,
-            ledger=1,
-            code=720,
-            flags=0,
-            timestamp=0,
-        ),
+                id=1,
+                debit_account_id=102,
+                credit_account_id=103,
+                amount=10,
+                pending_id=0,
+                user_data_128=0,
+                user_data_64=0,
+                user_data_32=0,
+                timeout=0,
+                ledger=1,
+                code=720,
+                flags=0,
+                timestamp=0,
+            ),
             tb.Transfer(
-            id=3,
-            debit_account_id=102,
-            credit_account_id=103,
-            amount=10,
-            pending_id=0,
-            user_data_128=0,
-            user_data_64=0,
-            user_data_32=0,
-            timeout=0,
-            ledger=1,
-            code=720,
-            flags=0,
-            timestamp=0,
-        )]
+                id=2,
+                debit_account_id=102,
+                credit_account_id=103,
+                amount=10,
+                pending_id=0,
+                user_data_128=0,
+                user_data_64=0,
+                user_data_32=0,
+                timeout=0,
+                ledger=1,
+                code=720,
+                flags=0,
+                timestamp=0,
+            ),
+            tb.Transfer(
+                id=3,
+                debit_account_id=102,
+                credit_account_id=103,
+                amount=10,
+                pending_id=0,
+                user_data_128=0,
+                user_data_64=0,
+                user_data_32=0,
+                timeout=0,
+                ledger=1,
+                code=720,
+                flags=0,
+                timestamp=0,
+            ),
+        ]
 
         transfers_results = client.create_transfers(batch)
         for i, result in enumerate(transfers_results):
@@ -240,10 +243,10 @@ with tb.ClientSync(cluster_id=0, replica_addresses=os.getenv("TB_ADDRESS", "3000
     try:
         # section:batch
         batch = [] # Array of transfer to create.
-        BATCH_SIZE = 8189 #FIXME
+        BATCH_SIZE = 8189
         for i in range(0, len(batch), BATCH_SIZE):
             transfers_results = client.create_transfers(
-                batch[i:min(len(batch), i + BATCH_SIZE)],
+                batch[i:i + BATCH_SIZE],
             )
             # Results handling omitted.
         # endsection:batch
@@ -396,8 +399,8 @@ with tb.ClientSync(cluster_id=0, replica_addresses=os.getenv("TB_ADDRESS", "3000
             timestamp_max=0, # No filter by Timestamp.
             limit=10, # Limit to ten transfers at most.
             flags=tb.AccountFilterFlags.DEBITS | # Include transfer from the debit side.
-            tb.AccountFilterFlags.CREDITS | # Include transfer from the credit side.
-            tb.AccountFilterFlags.REVERSED, # Sort by timestamp in reverse-chronological order.
+                tb.AccountFilterFlags.CREDITS | # Include transfer from the credit side.
+                tb.AccountFilterFlags.REVERSED, # Sort by timestamp in reverse-chronological order.
         )
 
         account_transfers = client.get_account_transfers(filter)
@@ -417,8 +420,8 @@ with tb.ClientSync(cluster_id=0, replica_addresses=os.getenv("TB_ADDRESS", "3000
             timestamp_max=0, # No filter by Timestamp.
             limit=10, # Limit to ten balances at most.
             flags=tb.AccountFilterFlags.DEBITS | # Include transfer from the debit side.
-            tb.AccountFilterFlags.CREDITS | # Include transfer from the credit side.
-            tb.AccountFilterFlags.REVERSED, # Sort by timestamp in reverse-chronological order.
+                tb.AccountFilterFlags.CREDITS | # Include transfer from the credit side.
+                tb.AccountFilterFlags.REVERSED, # Sort by timestamp in reverse-chronological order.
         )
 
         account_balances = client.get_account_balances(filter)
@@ -466,29 +469,28 @@ with tb.ClientSync(cluster_id=0, replica_addresses=os.getenv("TB_ADDRESS", "3000
 
     try:
         # section:linked-events
-        batch = [] # List of tb.Transfer to create.
-        linkedFlag = 0
-        linkedFlag |= tb.TransferFlags.LINKED
+        batch = [] # List of tb.Transfers to create.
+        linked_flag = tb.TransferFlags.LINKED
 
         # An individual transfer (successful):
         batch.append(tb.Transfer(id=1))
 
         # A chain of 4 transfers (the last transfer in the chain closes the chain with linked=false):
-        batch.append(tb.Transfer(id=2, flags=linkedFlag)) # Commit/rollback.
-        batch.append(tb.Transfer(id=3, flags=linkedFlag)) # Commit/rollback.
-        batch.append(tb.Transfer(id=2, flags=linkedFlag)) # Fail with exists
+        batch.append(tb.Transfer(id=2, flags=linked_flag)) # Commit/rollback.
+        batch.append(tb.Transfer(id=3, flags=linked_flag)) # Commit/rollback.
+        batch.append(tb.Transfer(id=2, flags=linked_flag)) # Fail with exists
         batch.append(tb.Transfer(id=4, flags=0)) # Fail without committing.
 
         # An individual transfer (successful):
         # This should not see any effect from the failed chain above.
-        batch.append(tb.Transfer(id=2, flags=0 ))
+        batch.append(tb.Transfer(id=2, flags=0))
 
         # A chain of 2 transfers (the first transfer fails the chain):
-        batch.append(tb.Transfer(id=2, flags=linkedFlag))
+        batch.append(tb.Transfer(id=2, flags=linked_flag))
         batch.append(tb.Transfer(id=3, flags=0))
 
         # A chain of 2 transfers (successful):
-        batch.append(tb.Transfer(id=3, flags=linkedFlag))
+        batch.append(tb.Transfer(id=3, flags=linked_flag))
         batch.append(tb.Transfer(id=4, flags=0))
 
         transfers_results = client.create_transfers(batch)

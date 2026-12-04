@@ -76,7 +76,7 @@ environment variable and defaults to port `3000`.
 ```cs
 var tbAddress = Environment.GetEnvironmentVariable("TB_ADDRESS");
 var clusterID = UInt128.Zero;
-var addresses = tbAddress != null ? tbAddress : "3000";
+var addresses = tbAddress ?? "3000";
 using (var client = new Client(clusterID, addresses))
 {
     // Use client
@@ -218,7 +218,7 @@ for (int i = 0; i < accountResults.Length; i++)
             Console.WriteLine($"Batch account at {i} already exists with timestamp {accountResults[i].Timestamp}.");
             break;
         default:
-            Console.WriteLine($"Batch account at {i} failed to create: {accountResults[i].Status}");
+            Console.WriteLine($"Batch account at {i} failed to create: {accountResults[i].Status}.");
             break;
     }
 }
@@ -332,7 +332,7 @@ for (int i = 0; i < transferResults.Length; i++)
             Console.WriteLine($"Batch transfer at {i} already exists with timestamp {transferResults[i].Timestamp}.");
             break;
         default:
-            Console.WriteLine($"Batch transfer at {i} failed to create: {transferResults[i].Status}");
+            Console.WriteLine($"Batch transfer at {i} failed to create: {transferResults[i].Status}.");
             break;
     }
 }
@@ -355,16 +355,11 @@ Instead, **always batch as much as you can**.
 The maximum batch size is set in the TigerBeetle server. The default is 8189.
 
 ```cs
-var batch = new Transfer[] { }; // Array of transfer to create.
+var transfers = new Transfer[] { }; // Array of transfers to create.
 var BATCH_SIZE = 8189;
-for (int firstIndex = 0; firstIndex < batch.Length; firstIndex += BATCH_SIZE)
+foreach (var batch in transfers.Chunk(BATCH_SIZE))
 {
-    var lastIndex = firstIndex + BATCH_SIZE;
-    if (lastIndex > batch.Length)
-    {
-        lastIndex = batch.Length;
-    }
-    var transferResults = client.CreateTransfers(batch[firstIndex..lastIndex]);
+    var transferResults = client.CreateTransfers(batch);
     // Results handling omitted.
 }
 ```

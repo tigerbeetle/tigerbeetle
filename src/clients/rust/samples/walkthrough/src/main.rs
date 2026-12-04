@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn main_async() -> Result<(), Box<dyn std::error::Error>> {
-    println!("hello world");
+    println!("Import OK!");
     // endsection:imports
 
     // section:client
@@ -85,7 +85,7 @@ async fn main_async() -> Result<(), Box<dyn std::error::Error>> {
             match result.status {
                 tb::CreateAccountStatus::Created => {
                     println!(
-                        "Batch account at {} successfully created with timestamp {}",
+                        "Batch account at {} successfully created with timestamp {}.",
                         index, result.timestamp
                     );
                 }
@@ -97,7 +97,7 @@ async fn main_async() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 _ => {
                     eprintln!(
-                        "Batch account at {} failed to create: {:?}",
+                        "Batch account at {} failed to create: {:?}.",
                         index, result.status
                     );
                 }
@@ -167,7 +167,7 @@ async fn main_async() -> Result<(), Box<dyn std::error::Error>> {
             match result.status {
                 tb::CreateTransferStatus::Created => {
                     println!(
-                        "Batch transfer at {} successfully created with timestamp {}",
+                        "Batch transfer at {} successfully created with timestamp {}.",
                         index, result.timestamp
                     );
                 }
@@ -179,7 +179,7 @@ async fn main_async() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 _ => {
                     eprintln!(
-                        "Batch transfer at {} failed to create: {:?}",
+                        "Batch transfer at {} failed to create: {:?}.",
                         index, result.status
                     );
                 }
