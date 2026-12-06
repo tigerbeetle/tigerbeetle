@@ -728,8 +728,13 @@ pub const IO = struct {
                 assert(completion.operation != .close);
                 assert(completion.io == self);
 
+                // Fire off the completion when either:
+                // - the respective in/out event is available, or
+                // - an error/hangup has occurred
+                const completion_events =
+                    completion.operation.event() | linux.EPOLL.ERR | linux.EPOLL.HUP;
                 if (event.data.fd == completion.operation_fd() and
-                    event.events & completion.operation.event() != 0)
+                    event.events & completion_events != 0)
                 {
                     switch (completion.operation) {
                         .recv => self.process_recv(completion),
