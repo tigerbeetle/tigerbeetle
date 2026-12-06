@@ -31,16 +31,19 @@ pub const IO = struct {
     completed: QueueType(Completion) = .init(.{ .name = "io_completed", .verify_push = true }),
 
     /// Track which sockets/fds are registered in epoll, and which events they are subscribed to.
-    /// (Does not cover timeout events).
     ///
     /// Does not include timeout or close events.
-    registered: QueueType(Completion) = .init(.{ .name = "io_registered", .verify_push = true }),
+    pending: QueueType(Completion) = .init(.{ .name = "io_pending", .verify_push = true }),
 
     stats: common.Stats = .{},
     time: stdx.TimeOS = .{},
 
     pub const TCPOptions = common.TCPOptions;
     pub const Stats = common.Stats;
+
+    pub const accept = @compileError("Not supported by the client-only EPOLL IO");
+    pub const listen = @compileError("Not supported by the client-only EPOLL IO");
+    pub const open_socket_udp = @compileError("Not supported by the client-only EPOLL IO");
 
     pub fn init(entries: u12, flags: u32, io_std: ?std.Io) !IO {
         _ = io_std;
@@ -72,7 +75,7 @@ pub const IO = struct {
         errdefer posix.close(timer_fd);
 
         var timer_event = linux.epoll_event{
-            .events = linux.EPOLL.IN | linux.EPOLL.ERR | linux.EPOLL.HUP,
+            .events = linux.EPOLL.IN,
             .data = .{ .fd = timer_fd },
         };
 
@@ -656,8 +659,7 @@ pub const IO = struct {
         assert(completion.operation != .close);
         assert(!completion.awaiting);
 
-        const io = completion.io;
-        io.registered.push(completion);
+        self.pending.push(completion);
 
         var event = self.epoll_registration(fd);
         assert(@popCount(event.events) >= 1);
@@ -719,14 +721,14 @@ pub const IO = struct {
                 self.timer_arm(next.operation.timeout.expiry);
             }
         } else {
-            var registered_iterator = self.registered.iterate();
+            var registered_iterator = self.pending.iterate();
             while (registered_iterator.next()) |completion| {
                 assert(completion.awaiting);
                 assert(completion.operation != .timeout);
                 assert(completion.operation != .close);
                 assert(completion.io == self);
 
-                if (event.data.fd == operation_fd(completion) and
+                if (event.data.fd == completion.operation_fd() and
                     event.events & completion.operation.event() != 0)
                 {
                     switch (completion.operation) {
@@ -748,9 +750,9 @@ pub const IO = struct {
         assert(completion.operation != .close);
         assert(completion.io == self);
 
-        self.registered.remove(completion);
+        self.pending.remove(completion);
 
-        const socket = operation_fd(completion);
+        const socket = completion.operation_fd();
         var event = self.epoll_registration(socket);
         assert(@popCount(event.events) <= 1);
 
@@ -997,18 +999,6 @@ pub const IO = struct {
         self.timeouts.push(completion);
     }
 
-    /// Returns the fd for operations registered with epoll.
-    fn operation_fd(completion: *Completion) posix.fd_t {
-        return switch (completion.operation) {
-            .close => unreachable,
-            .connect => |operation| operation.socket,
-            .eventfd_read => |operation| operation.fd,
-            .recv => |operation| operation.socket,
-            .send => |operation| operation.socket,
-            .timeout => unreachable,
-        };
-    }
-
     fn erase_types(
         comptime Context: type,
         comptime Result: type,
@@ -1048,11 +1038,11 @@ pub const IO = struct {
     }
 
     fn epoll_registration(io: *const IO, fd: posix.fd_t) linux.epoll_event {
-        // linux.EPOLL.ERR and linux.EPOLL.HUP are included by default.
+        // linux.EPOLL.ERR and linux.EPOLL.HUP are included implicitly. (See "man epoll_ctl").
         var events_bitset: u32 = 0;
-        var completion_iterator = io.registered.iterate();
+        var completion_iterator = io.pending.iterate();
         while (completion_iterator.next()) |completion| {
-            if (operation_fd(completion) == fd) {
+            if (completion.operation_fd() == fd) {
                 const event_type = completion.operation.event();
                 assert(@popCount(event_type) == 1);
                 assert(events_bitset & event_type == 0);
@@ -1061,6 +1051,7 @@ pub const IO = struct {
             }
         }
         assert(@popCount(events_bitset) <= 2);
+        maybe(@popCount(events_bitset) == 0);
 
         return .{
             .events = events_bitset,
@@ -1085,6 +1076,18 @@ pub const IO = struct {
         awaiting: bool = false,
 
         eventfd_read_buffer: u64 = undefined,
+
+        /// Returns the fd for operations registered with epoll.
+        fn operation_fd(completion: *const Completion) posix.fd_t {
+            return switch (completion.operation) {
+                .close => unreachable,
+                .connect => |operation| operation.socket,
+                .eventfd_read => |operation| operation.fd,
+                .recv => |operation| operation.socket,
+                .send => |operation| operation.socket,
+                .timeout => unreachable,
+            };
+        }
 
         fn complete(completion: *Completion) void {
             switch (completion.operation) {
