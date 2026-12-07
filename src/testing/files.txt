@@ -541,7 +541,7 @@ src/stdx/radix_benchmark.zig
 src/stdx/ring_buffer.zig
 src/stdx/shell.zig
 src/stdx/sort_test.zig
-src/stdx/source_printer.zig
+src/stdx/source_code_printer.zig
 src/stdx/stack.zig
 src/stdx/stdx.zig
 src/stdx/testing/fuzz.zig

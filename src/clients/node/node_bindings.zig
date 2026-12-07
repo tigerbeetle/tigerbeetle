@@ -1,7 +1,7 @@
 const std = @import("std");
 const vsr = @import("vsr");
 const stdx = vsr.stdx;
-const SourcePrinter = stdx.SourcePrinter;
+const SourceCodePrinter = stdx.SourceCodePrinter;
 
 const assert = std.debug.assert;
 const tb = vsr.tigerbeetle;
@@ -123,7 +123,7 @@ fn get_mapped_type_name(comptime Type: type) ?[]const u8 {
 }
 
 fn emit_enum(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime mapping: TypeMapping,
 ) !void {
@@ -154,7 +154,7 @@ fn emit_enum(
 }
 
 fn emit_packed_struct(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime type_info: anytype,
     comptime mapping: TypeMapping,
 ) !void {
@@ -182,7 +182,7 @@ fn emit_packed_struct(
 }
 
 fn emit_struct(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime type_info: anytype,
     comptime mapping: TypeMapping,
 ) !void {
@@ -211,7 +211,7 @@ fn emit_struct(
 }
 
 fn emit_docs(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime mapping: TypeMapping,
     comptime field: ?[]const u8,
 ) !void {
@@ -227,7 +227,7 @@ fn emit_docs(
     }
 }
 
-pub fn generate_bindings(printer: *SourcePrinter) !void {
+pub fn generate_bindings(printer: *SourceCodePrinter) !void {
     @setEvalBranchQuota(100_000);
 
     try printer.write(
@@ -264,7 +264,7 @@ pub fn main(init: std.process.Init) !void {
     const allocator = arena.allocator();
 
     var buffer: std.Io.Writer.Allocating = .init(allocator);
-    var printer = SourcePrinter.init(allocator, &buffer.writer, .{
+    var printer = SourceCodePrinter.init(allocator, &buffer.writer, .{
         .indent_width = 2,
         .indent_char = ' ',
         .comment_marker = "//",

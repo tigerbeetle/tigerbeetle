@@ -6,7 +6,7 @@ const vsr = @import("vsr");
 const exports = vsr.tb_client.exports;
 const tb = vsr.tigerbeetle;
 const stdx = vsr.stdx;
-const SourcePrinter = stdx.SourcePrinter;
+const SourceCodePrinter = stdx.SourceCodePrinter;
 
 const flag_mappings = .{
     .{ tb.AccountFlags, "AccountFlags" },
@@ -24,12 +24,12 @@ fn ruby_flags_name_from_type(comptime Type: type) ?[]const u8 {
 }
 
 fn c_operation_name(comptime operation: tb.Operation) []const u8 {
-    const upper_snake = SourcePrinter.to_case(@tagName(operation), .upper_case);
+    const upper_snake = SourceCodePrinter.to_case(@tagName(operation), .upper_case);
     return "TB_OPERATION_" ++ upper_snake;
 }
 
 fn c_init_status_name(comptime status: exports.tb_init_status) []const u8 {
-    const upper_snake = SourcePrinter.to_case(@tagName(status), .upper_case);
+    const upper_snake = SourceCodePrinter.to_case(@tagName(status), .upper_case);
     return "TB_INIT_" ++ upper_snake;
 }
 
@@ -53,7 +53,7 @@ fn type_basename(comptime Type: type) []const u8 {
 }
 
 fn c_type_name(comptime Type: type) []const u8 {
-    return "tb_" ++ SourcePrinter.to_case(type_basename(Type), .snake_case) ++ "_t";
+    return "tb_" ++ SourceCodePrinter.to_case(type_basename(Type), .snake_case) ++ "_t";
 }
 
 fn ruby_type_name(comptime Type: type) []const u8 {
@@ -89,7 +89,7 @@ fn field_reserved(comptime field_name: []const u8) bool {
 }
 
 fn emit_flags_module(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime ruby_name: []const u8,
 ) !void {
@@ -102,7 +102,7 @@ fn emit_flags_module(
     inline for (@typeInfo(Type).@"struct".fields, 0..) |field, i| {
         if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
         if (comptime std.mem.eql(u8, field.name, "padding")) continue;
-        const upper_snake = SourcePrinter.to_case(field.name, .upper_case);
+        const upper_snake = SourceCodePrinter.to_case(field.name, .upper_case);
         try printer.print_indented("{s} = 1 << {d}", .{ upper_snake, i });
     }
     printer.dedent();
@@ -111,7 +111,7 @@ fn emit_flags_module(
 }
 
 fn emit_enum_module(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime ruby_name: []const u8,
     comptime skip_fields: []const []const u8,
@@ -127,7 +127,7 @@ fn emit_enum_module(
             skip = skip or comptime std.mem.eql(u8, sf, field.name);
         }
         if (skip) continue;
-        const upper_snake = SourcePrinter.to_case(field.name, .upper_case);
+        const upper_snake = SourceCodePrinter.to_case(field.name, .upper_case);
         const value: u64 = @intCast(@intFromEnum(@field(Type, field.name)));
         try printer.print_indented("{s} = {d}", .{ upper_snake, value });
     }
@@ -136,7 +136,7 @@ fn emit_enum_module(
     try printer.write_empty_line();
 }
 
-fn emit_field_default(printer: *SourcePrinter, comptime FieldType: type) !void {
+fn emit_field_default(printer: *SourceCodePrinter, comptime FieldType: type) !void {
     const type_info = @typeInfo(FieldType);
     const is_flags = type_info == .@"struct" and type_info.@"struct".layout == .@"packed";
     if (is_flags) {
@@ -147,7 +147,7 @@ fn emit_field_default(printer: *SourcePrinter, comptime FieldType: type) !void {
 }
 
 fn emit_struct_class(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime ruby_name: []const u8,
     comptime read_only: bool,
@@ -223,7 +223,7 @@ fn emit_struct_class(
 }
 
 fn emit_rbs_constants_module(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime ruby_name: []const u8,
     comptime skip_fields: []const []const u8,
@@ -238,7 +238,7 @@ fn emit_rbs_constants_module(
             inline for (info.fields) |field| {
                 if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
                 if (comptime std.mem.eql(u8, field.name, "padding")) continue;
-                const upper_snake = SourcePrinter.to_case(field.name, .upper_case);
+                const upper_snake = SourceCodePrinter.to_case(field.name, .upper_case);
                 try printer.print_indented("{s}: Integer", .{upper_snake});
             }
         },
@@ -250,7 +250,7 @@ fn emit_rbs_constants_module(
                     skip = skip or comptime std.mem.eql(u8, sf, field.name);
                 }
                 if (skip) continue;
-                const upper_snake = SourcePrinter.to_case(field.name, .upper_case);
+                const upper_snake = SourceCodePrinter.to_case(field.name, .upper_case);
                 try printer.print_indented("{s}: Integer", .{upper_snake});
             }
         },
@@ -263,7 +263,7 @@ fn emit_rbs_constants_module(
 }
 
 fn emit_rbs_status_name_alias(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime StatusType: type,
     comptime alias_name: []const u8,
 ) !void {
@@ -282,7 +282,7 @@ fn emit_rbs_status_name_alias(
 }
 
 fn emit_rbs_struct_class(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime ruby_name: []const u8,
     comptime read_only: bool,
@@ -330,7 +330,7 @@ fn emit_rbs_struct_class(
     try printer.write_empty_line();
 }
 
-fn emit_rbs_bindings(printer: *SourcePrinter) !void {
+fn emit_rbs_bindings(printer: *SourceCodePrinter) !void {
     @setEvalBranchQuota(100_000);
 
     try printer.write(
@@ -409,7 +409,7 @@ fn emit_rbs_bindings(printer: *SourcePrinter) !void {
     try printer.write_indented("end");
 }
 
-fn emit_ruby_bindings(printer: *SourcePrinter) !void {
+fn emit_ruby_bindings(printer: *SourceCodePrinter) !void {
     @setEvalBranchQuota(100_000);
 
     try printer.write(
@@ -454,7 +454,7 @@ fn emit_ruby_bindings(printer: *SourcePrinter) !void {
     try printer.write_indented("end");
 }
 
-fn emit_c_header_preamble(printer: *SourcePrinter) !void {
+fn emit_c_header_preamble(printer: *SourceCodePrinter) !void {
     try printer.write(
         \\////////////////////////////////////////////////////////
         \\// This file was auto-generated by ruby_bindings.zig //
@@ -516,7 +516,7 @@ fn emit_c_header_preamble(printer: *SourcePrinter) !void {
     );
 }
 
-fn emit_c_init_error_message(printer: *SourcePrinter) !void {
+fn emit_c_init_error_message(printer: *SourceCodePrinter) !void {
     try printer.write_indented(
         "static const char *rb_tb_init_error_message(TB_INIT_STATUS status) {",
     );
@@ -540,7 +540,7 @@ fn emit_c_init_error_message(printer: *SourcePrinter) !void {
 }
 
 fn emit_c_status_name_function(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime StatusType: type,
     comptime function_name: []const u8,
 ) !void {
@@ -569,7 +569,7 @@ fn emit_c_status_name_function(
 }
 
 fn emit_c_num_from_ruby(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime FieldType: type,
     comptime field_name: []const u8,
 ) !void {
@@ -585,7 +585,7 @@ fn emit_c_num_from_ruby(
 }
 
 fn emit_c_value_from_field(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime FieldType: type,
     comptime field_expr: []const u8,
 ) !void {
@@ -598,7 +598,7 @@ fn emit_c_value_from_field(
     }
 }
 
-fn emit_c_serialize_struct(printer: *SourcePrinter, comptime operation: tb.Operation) !void {
+fn emit_c_serialize_struct(printer: *SourceCodePrinter, comptime operation: tb.Operation) !void {
     const Type = operation.EventType();
     const operation_name = comptime operation_function_name(operation);
     const c_name = comptime c_type_name(Type);
@@ -655,7 +655,7 @@ fn emit_c_serialize_struct(printer: *SourcePrinter, comptime operation: tb.Opera
     try printer.write_empty_line();
 }
 
-fn emit_c_deserialize_struct(printer: *SourcePrinter, comptime operation: tb.Operation) !void {
+fn emit_c_deserialize_struct(printer: *SourceCodePrinter, comptime operation: tb.Operation) !void {
     const Type = operation.ResultType();
     const operation_name = comptime operation_function_name(operation);
     const c_name = comptime c_type_name(Type);
@@ -722,7 +722,7 @@ fn emit_c_deserialize_struct(printer: *SourcePrinter, comptime operation: tb.Ope
     try printer.write_empty_line();
 }
 
-fn emit_c_lookup_serializer(printer: *SourcePrinter) !void {
+fn emit_c_lookup_serializer(printer: *SourceCodePrinter) !void {
     try printer.write(
         \\static void rb_tb_serialize_u128(VALUE items_rb, uint8_t *buf, long count) {
         \\    tb_uint128_t *ids = (tb_uint128_t *)buf;
@@ -735,7 +735,7 @@ fn emit_c_lookup_serializer(printer: *SourcePrinter) !void {
     );
 }
 
-fn emit_c_event_size(printer: *SourcePrinter) !void {
+fn emit_c_event_size(printer: *SourceCodePrinter) !void {
     @setEvalBranchQuota(5_000);
 
     try printer.write_indented("static size_t rb_tb_event_size(TB_OPERATION operation) {");
@@ -767,7 +767,7 @@ fn emit_c_event_size(printer: *SourcePrinter) !void {
     try printer.write_empty_line();
 }
 
-fn emit_c_serialize_dispatch(printer: *SourcePrinter) !void {
+fn emit_c_serialize_dispatch(printer: *SourceCodePrinter) !void {
     @setEvalBranchQuota(5_000);
 
     try printer.write(
@@ -809,7 +809,7 @@ fn emit_c_serialize_dispatch(printer: *SourcePrinter) !void {
     try printer.write_empty_line();
 }
 
-fn emit_c_deserialize_dispatch(printer: *SourcePrinter) !void {
+fn emit_c_deserialize_dispatch(printer: *SourceCodePrinter) !void {
     @setEvalBranchQuota(5_000);
 
     try printer.write(
@@ -843,7 +843,7 @@ fn emit_c_deserialize_dispatch(printer: *SourcePrinter) !void {
     try printer.write_indented("}");
 }
 
-fn emit_c_header(printer: *SourcePrinter) !void {
+fn emit_c_header(printer: *SourceCodePrinter) !void {
     @setEvalBranchQuota(100_000);
 
     try emit_c_header_preamble(printer);
@@ -881,7 +881,7 @@ pub fn main(init: std.process.Init) !void {
 
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     const is_c = comptime std.mem.eql(u8, generator_options.output, "c_header");
-    var printer = SourcePrinter.init(allocator, &buffer.writer, .{
+    var printer = SourceCodePrinter.init(allocator, &buffer.writer, .{
         .indent_width = if (is_c) 4 else 2,
         .indent_char = ' ',
         .comment_marker = if (is_c) "//" else "#",

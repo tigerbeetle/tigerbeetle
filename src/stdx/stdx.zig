@@ -59,7 +59,7 @@ const net = @import("./net.zig");
 pub const IPAddress = net.IPAddress;
 pub const SocketAddress = net.SocketAddress;
 
-pub const SourcePrinter = @import("source_printer.zig").SourcePrinter;
+pub const SourceCodePrinter = @import("source_code_printer.zig").SourceCodePrinter;
 
 // Import these as `const GiB = stdx.GiB;`
 pub const KiB = 1 << 10;
@@ -1207,13 +1207,6 @@ pub fn term_from_status(status: u32) std.process.Child.Term {
         Term{ .unknown = status };
 }
 
-pub const Casing = enum {
-    camel_case,
-    pascal_case,
-    snake_case,
-    upper_case,
-};
-
 /// Utility for print-if debugging, a-la Rust's dbg! macro.
 ///
 /// dbg prints the value with the prefix, while also returning the value, which makes it convenient
@@ -1249,7 +1242,7 @@ comptime {
     _ = @import("ring_buffer.zig");
     _ = @import("shell.zig");
     _ = @import("sort_test.zig");
-    _ = @import("source_printer.zig");
+    _ = @import("source_code_printer.zig");
     _ = @import("stack.zig");
     _ = @import("stdx.zig");
     _ = @import("testing/fuzz.zig");
