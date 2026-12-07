@@ -725,6 +725,7 @@ pub const IO = struct {
                 self.timer_arm(next.operation.timeout.expiry);
             }
         } else {
+            var completions_processed: u32 = 0;
             var registered_iterator = self.pending.iterate();
             while (registered_iterator.next()) |completion| {
                 assert(completion.awaiting);
@@ -740,6 +741,8 @@ pub const IO = struct {
                         // The kernel may not return the flags IN/OUT in case of error.
                         event.events & (linux.EPOLL.ERR | linux.EPOLL.HUP) != 0)
                     {
+                        completions_processed += 1;
+
                         switch (completion.operation) {
                             .recv => self.process_recv(completion),
                             .send => self.process_send(completion),
@@ -751,6 +754,10 @@ pub const IO = struct {
                     }
                 }
             }
+            // There are at most 2 completions pending per fd (one IN and one OUT).
+            assert(completions_processed <= 2);
+            // We may receive an event that is no longer registered.
+            maybe(completions_processed == 0);
         }
     }
 
@@ -865,6 +872,7 @@ pub const IO = struct {
                 },
                 .INTR => continue,
                 .AGAIN => {
+                    // Still registered, nothing to do.
                     return;
                 },
                 else => |err| {
