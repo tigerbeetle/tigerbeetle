@@ -441,7 +441,7 @@ pub const Supervisor = struct {
                 try supervisor.replica_install(replica_index, release_target);
             },
             .network_delay => {
-                const time_ms = prng.range_inclusive(u32, 10, 500);
+                const time_ms = prng.range_inclusive(u32, 10, 4_000);
                 supervisor.network.faults.delay = .{
                     .time_ms = time_ms,
                     .jitter_ms = @min(time_ms, 50),
