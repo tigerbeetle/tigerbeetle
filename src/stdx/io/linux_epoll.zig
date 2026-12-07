@@ -680,6 +680,7 @@ pub const IO = struct {
             },
             else => |err| {
                 completion.result = -@as(i32, @intFromEnum(err));
+                self.pending.remove(completion);
                 self.completed.push(completion);
             },
         }
@@ -708,6 +709,9 @@ pub const IO = struct {
     }
 
     fn process_epoll_event(self: *IO, event: linux.epoll_event) void {
+        assert(event.events &
+            (linux.EPOLL.IN | linux.EPOLL.OUT | linux.EPOLL.ERR | linux.EPOLL.HUP) != 0);
+
         if (event.data.fd == self.timer_fd) {
             assert(self.timer_expiry != null);
 
@@ -730,19 +734,20 @@ pub const IO = struct {
 
                 // Fire off the completion when either:
                 // - the respective in/out event is available, or
-                // - an error/hangup has occurred
-                const completion_events =
-                    completion.operation.event() | linux.EPOLL.ERR | linux.EPOLL.HUP;
-                if (event.data.fd == completion.operation_fd() and
-                    event.events & completion_events != 0)
-                {
-                    switch (completion.operation) {
-                        .recv => self.process_recv(completion),
-                        .send => self.process_send(completion),
-                        .connect => self.process_connect(completion),
-                        .eventfd_read => self.process_eventfd_read(completion),
-                        .timeout => unreachable,
-                        .close => unreachable,
+                // - an error/hangup has occurred.
+                if (event.data.fd == completion.operation_fd()) {
+                    if (event.events & completion.operation.event() != 0 or
+                        // The kernel may not return the flags IN/OUT in case of error.
+                        event.events & (linux.EPOLL.ERR | linux.EPOLL.HUP) != 0)
+                    {
+                        switch (completion.operation) {
+                            .recv => self.process_recv(completion),
+                            .send => self.process_send(completion),
+                            .connect => self.process_connect(completion),
+                            .eventfd_read => self.process_eventfd_read(completion),
+                            .timeout => unreachable,
+                            .close => unreachable,
+                        }
                     }
                 }
             }
