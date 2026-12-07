@@ -42,9 +42,9 @@ pub const sources: []const Source = sources: {
 
 pub const parse = parser.parse;
 
-// We're keeping this as a freestanding function so stdx.SourcePrinter doesn't
+// We're keeping this as a freestanding function so stdx.SourceCodePrinter doesn't
 // need to depend on ast.Case.
-pub fn write_not_applicable(printer: *stdx.SourcePrinter, case: ast.Case) !void {
+pub fn write_not_applicable(printer: *stdx.SourceCodePrinter, case: ast.Case) !void {
     try printer.print_indented("{s} N/A: \"{s}\"", .{
         printer.options.comment_marker, case.description,
     });

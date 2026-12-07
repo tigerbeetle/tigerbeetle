@@ -3,7 +3,7 @@ const vsr = @import("vsr");
 
 const assert = std.debug.assert;
 const stdx = vsr.stdx;
-const SourcePrinter = stdx.SourcePrinter;
+const SourceCodePrinter = stdx.SourceCodePrinter;
 const tb = vsr.tigerbeetle;
 const exports = vsr.tb_client.exports;
 
@@ -193,7 +193,7 @@ fn get_mapped_type_name(comptime Type: type) ?[]const u8 {
 }
 
 fn emit_enum(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime type_info: anytype,
     comptime mapping: TypeMapping,
@@ -227,14 +227,14 @@ fn emit_enum(
         try emit_docs(printer, mapping, field.name);
         if (is_packed_struct) {
             try printer.print_indented("{s} = 1 << {},", .{
-                SourcePrinter.to_case(field.name, .pascal_case),
+                SourceCodePrinter.to_case(field.name, .pascal_case),
                 i,
             });
             try printer.write_empty_line();
         } else {
             const int_value = @intFromEnum(@field(Type, field.name));
             try printer.print_indented("{s} = {s},", .{
-                SourcePrinter.to_case(field.name, .pascal_case),
+                SourceCodePrinter.to_case(field.name, .pascal_case),
                 if (int_value == std.math.maxInt(@TypeOf(int_value)))
                     std.fmt.comptimePrint("0x{X}", .{int_value})
                 else
@@ -250,7 +250,7 @@ fn emit_enum(
 }
 
 fn emit_struct(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime type_info: anytype,
     comptime mapping: TypeMapping,
     comptime size: usize,
@@ -310,7 +310,7 @@ fn emit_struct(
                     \\
                     \\
                 , .{
-                    .name = SourcePrinter.to_case(field.name, .pascal_case),
+                    .name = SourceCodePrinter.to_case(field.name, .pascal_case),
                     .size = array.len * @sizeOf(array.child),
                     .len = array.len,
                     .child_type = dotnet_type(array.child),
@@ -329,8 +329,8 @@ fn emit_struct(
                 "{s} {s}Data {s};\n",
                 .{
                     if (mapping.visibility == .internal and !is_private) "public" else "private",
-                    SourcePrinter.to_case(field.name, .pascal_case),
-                    SourcePrinter.to_case(field.name, .camel_case),
+                    SourceCodePrinter.to_case(field.name, .pascal_case),
+                    SourceCodePrinter.to_case(field.name, .camel_case),
                 },
             ),
             else => try printer.print_indented(
@@ -338,7 +338,7 @@ fn emit_struct(
                 .{
                     if (mapping.visibility == .internal and !is_private) "public" else "private",
                     dotnet_type(field.type),
-                    SourcePrinter.to_case(field.name, .camel_case),
+                    SourceCodePrinter.to_case(field.name, .camel_case),
                 },
             ),
         }
@@ -357,19 +357,19 @@ fn emit_struct(
                 .array => try printer.print_indented("{s} byte[] {s} {{ get => {s}.GetData(); " ++
                     "{s}set => {s}.SetData(value); }}\n", .{
                     if (is_private) "internal" else "public",
-                    SourcePrinter.to_case(field.name, .pascal_case),
-                    SourcePrinter.to_case(field.name, .camel_case),
+                    SourceCodePrinter.to_case(field.name, .pascal_case),
+                    SourceCodePrinter.to_case(field.name, .camel_case),
                     if (is_read_only and !is_private) "internal " else "",
-                    SourcePrinter.to_case(field.name, .camel_case),
+                    SourceCodePrinter.to_case(field.name, .camel_case),
                 }),
                 else => try printer.print_indented("{s} {s} {s} {{ get => {s}; " ++
                     "{s}set => {s} = value; }}\n", .{
                     if (is_private) "internal" else "public",
                     dotnet_type(field.type),
-                    SourcePrinter.to_case(field.name, .pascal_case),
-                    SourcePrinter.to_case(field.name, .camel_case),
+                    SourceCodePrinter.to_case(field.name, .pascal_case),
+                    SourceCodePrinter.to_case(field.name, .camel_case),
                     if (is_read_only and !is_private) "internal " else "",
-                    SourcePrinter.to_case(field.name, .camel_case),
+                    SourceCodePrinter.to_case(field.name, .camel_case),
                 }),
             }
         }
@@ -381,7 +381,7 @@ fn emit_struct(
 }
 
 fn emit_docs(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime mapping: TypeMapping,
     comptime field: ?[]const u8,
 ) !void {
@@ -395,7 +395,7 @@ fn emit_docs(
     }
 }
 
-pub fn generate_bindings(printer: *SourcePrinter) !void {
+pub fn generate_bindings(printer: *SourceCodePrinter) !void {
     @setEvalBranchQuota(100_000);
 
     try printer.write(
@@ -491,7 +491,7 @@ pub fn main(init: std.process.Init) !void {
     const allocator = arena.allocator();
 
     var buffer: std.Io.Writer.Allocating = .init(allocator);
-    var printer = SourcePrinter.init(allocator, &buffer.writer, .{
+    var printer = SourceCodePrinter.init(allocator, &buffer.writer, .{
         .indent_width = 4,
         .indent_char = ' ',
         .comment_marker = "//",

@@ -3,7 +3,7 @@ const vsr = @import("vsr");
 const exports = vsr.tb_client.exports;
 const assert = std.debug.assert;
 const stdx = vsr.stdx;
-const SourcePrinter = stdx.SourcePrinter;
+const SourceCodePrinter = stdx.SourceCodePrinter;
 
 const tb = vsr.tigerbeetle;
 
@@ -125,7 +125,7 @@ fn zig_to_python(comptime Type: type) []const u8 {
 }
 
 fn emit_enum(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime type_info: anytype,
     comptime python_name: []const u8,
@@ -151,7 +151,7 @@ fn emit_enum(
         }
 
         if (!skip) {
-            const field_name = SourcePrinter.to_case(field.name, .upper_case);
+            const field_name = SourceCodePrinter.to_case(field.name, .upper_case);
             if (@typeInfo(Type) == .@"enum") {
                 const int_value = @intFromEnum(@field(Type, field.name));
                 try printer.print_indented("{s} = {s}", .{
@@ -176,7 +176,7 @@ fn emit_enum(
 }
 
 fn emit_struct_pack_unpack(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime python_name: []const u8,
 ) !void {
@@ -186,7 +186,7 @@ fn emit_struct_pack_unpack(
     try emit_struct_unpack_many(printer, Type, python_name);
 }
 
-fn emit_struct_format(printer: *SourcePrinter, comptime Type: type) !void {
+fn emit_struct_format(printer: *SourceCodePrinter, comptime Type: type) !void {
     const type_info = @typeInfo(Type).@"struct";
     try printer.write_indent();
     try printer.write("_struct = struct.Struct(\"<");
@@ -223,7 +223,7 @@ fn emit_struct_format(printer: *SourcePrinter, comptime Type: type) !void {
 }
 
 fn emit_struct_validate(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime python_name: []const u8,
 ) !void {
@@ -246,7 +246,7 @@ fn emit_struct_validate(
 }
 
 fn emit_struct_pack_many(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime python_name: []const u8,
 ) !void {
@@ -297,7 +297,7 @@ fn emit_struct_pack_many(
 }
 
 fn emit_struct_unpack_many(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime python_name: []const u8,
 ) !void {
@@ -352,7 +352,7 @@ fn emit_struct_unpack_many(
 }
 
 fn emit_struct_ctypes(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime python_name: []const u8,
     comptime generate_pack_unpack: bool,
@@ -382,7 +382,7 @@ fn emit_struct_ctypes(
     try printer.write("]\n\n\n");
 }
 
-fn emit_struct_from_param(printer: *SourcePrinter, comptime Type: type) !void {
+fn emit_struct_from_param(printer: *SourceCodePrinter, comptime Type: type) !void {
     const type_info = @typeInfo(Type).@"struct";
     try printer.write_indented("@classmethod");
     try printer.write_indented("def from_param(cls, obj: Any) -> Self:");
@@ -436,7 +436,7 @@ fn emit_struct_from_param(printer: *SourcePrinter, comptime Type: type) !void {
 }
 
 fn emit_struct_dataclass(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime type_info: anytype,
     comptime python_name: []const u8,
     has_default_initialization: bool,
@@ -467,7 +467,7 @@ fn emit_struct_dataclass(
                         // Enums - initialized with the default value.
                         try printer.print("{s}.{s}", .{
                             python_type,
-                            SourcePrinter.to_case(
+                            SourceCodePrinter.to_case(
                                 @tagName(@as(field.type, @enumFromInt(0))),
                                 .upper_case,
                             ),
@@ -495,7 +495,7 @@ fn ctype_type_name(comptime Type: type) []const u8 {
 }
 
 fn emit_method(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime operation: tb.Operation,
     options: struct { is_async: bool },
 ) !void {
@@ -534,7 +534,7 @@ fn emit_method(
             .result_type = result_type,
             .event_name_or_list = event_name_or_list,
             .prefix_call = if (options.is_async) "await " else "",
-            .uppercase_name = SourcePrinter.to_case(@tagName(operation), .upper_case),
+            .uppercase_name = SourceCodePrinter.to_case(@tagName(operation), .upper_case),
             .event_type_c = ctype_type_name(operation.EventType()),
             .result_type_c = ctype_type_name(operation.ResultType()),
         },
@@ -549,7 +549,7 @@ pub fn main(init: std.process.Init) !void {
     const allocator = arena.allocator();
 
     var buffer: std.Io.Writer.Allocating = .init(allocator);
-    var printer = SourcePrinter.init(allocator, &buffer.writer, .{
+    var printer = SourceCodePrinter.init(allocator, &buffer.writer, .{
         .indent_width = 4,
         .indent_char = ' ',
         .comment_marker = "#",

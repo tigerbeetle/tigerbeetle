@@ -5,7 +5,7 @@ const assert = std.debug.assert;
 const stdx = vsr.stdx;
 const tb = vsr.tigerbeetle;
 
-const SourcePrinter = stdx.SourcePrinter;
+const SourceCodePrinter = stdx.SourceCodePrinter;
 
 // See: https://go.dev/wiki/CodeReviewComments#initialisms
 const go_initialisms: []const []const u8 = &.{ "id", "ok" };
@@ -67,7 +67,7 @@ fn calculate_min_len(comptime type_info: anytype) comptime_int {
     comptime {
         var min_len: comptime_int = 0;
         for (type_info.fields) |field| {
-            const field_len = SourcePrinter.to_case_initialisms(
+            const field_len = SourceCodePrinter.to_case_initialisms(
                 field.name,
                 .pascal_case,
                 go_initialisms,
@@ -81,7 +81,7 @@ fn calculate_min_len(comptime type_info: anytype) comptime_int {
 }
 
 fn emit_enum(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime name: []const u8,
     comptime prefix: []const u8,
@@ -96,7 +96,7 @@ fn emit_enum(
     const min_len = calculate_min_len(type_info);
     inline for (type_info.fields) |field| {
         if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
-        const enum_name = prefix ++ comptime SourcePrinter.to_case_initialisms(
+        const enum_name = prefix ++ comptime SourceCodePrinter.to_case_initialisms(
             field.name,
             .pascal_case,
             go_initialisms,
@@ -130,12 +130,12 @@ fn emit_enum(
     printer.indent();
 
     if (type_info.tag_type == u1) {
-        const enum_zero_name = prefix ++ comptime SourcePrinter.to_case_initialisms(
+        const enum_zero_name = prefix ++ comptime SourceCodePrinter.to_case_initialisms(
             @tagName(@as(Type, @enumFromInt(0))),
             .pascal_case,
             go_initialisms,
         );
-        const enum_one_name = prefix ++ comptime SourcePrinter.to_case_initialisms(
+        const enum_one_name = prefix ++ comptime SourceCodePrinter.to_case_initialisms(
             @tagName(@as(Type, @enumFromInt(1))),
             .pascal_case,
             go_initialisms,
@@ -155,7 +155,7 @@ fn emit_enum(
 
         inline for (type_info.fields) |field| {
             if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
-            const enum_name = prefix ++ comptime SourcePrinter.to_case_initialisms(
+            const enum_name = prefix ++ comptime SourceCodePrinter.to_case_initialisms(
                 field.name,
                 .pascal_case,
                 go_initialisms,
@@ -179,7 +179,7 @@ fn emit_enum(
 }
 
 fn emit_packed_struct(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime type_info: anytype,
     comptime name: []const u8,
     comptime int_type: []const u8,
@@ -191,7 +191,7 @@ fn emit_packed_struct(
     inline for (type_info.fields) |field| {
         if (comptime std.mem.eql(u8, "padding", field.name)) continue;
         try printer.print_indented("{s:<[2]} {s}", .{
-            SourcePrinter.to_case_initialisms(field.name, .pascal_case, go_initialisms),
+            SourceCodePrinter.to_case_initialisms(field.name, .pascal_case, go_initialisms),
             go_type(field.type),
             min_len,
         });
@@ -204,7 +204,7 @@ fn emit_packed_struct(
     // Conversion from struct to packed (e.g. AccountFlags.ToUint16())
     try printer.print_indented("func (f {s}) To{s}() {s} {{", .{
         name,
-        SourcePrinter.to_case_initialisms(int_type, .pascal_case, go_initialisms),
+        SourceCodePrinter.to_case_initialisms(int_type, .pascal_case, go_initialisms),
         int_type,
     });
     printer.indent();
@@ -215,7 +215,7 @@ fn emit_packed_struct(
         if (comptime std.mem.eql(u8, "padding", field.name)) continue;
 
         try printer.print_indented("if f.{s} {{", .{
-            SourcePrinter.to_case_initialisms(field.name, .pascal_case, go_initialisms),
+            SourceCodePrinter.to_case_initialisms(field.name, .pascal_case, go_initialisms),
         });
         printer.indent();
         try printer.print_indented("ret |= (1 << {d})", .{i});
@@ -231,7 +231,7 @@ fn emit_packed_struct(
 }
 
 fn emit_struct(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime type_info: anytype,
     comptime name: []const u8,
 ) !void {
@@ -244,7 +244,7 @@ fn emit_struct(
         switch (@typeInfo(field.type)) {
             .array => |array| {
                 try printer.print_indented("{s:<[3]} [{d}]{s}", .{
-                    SourcePrinter.to_case_initialisms(field.name, .pascal_case, go_initialisms),
+                    SourceCodePrinter.to_case_initialisms(field.name, .pascal_case, go_initialisms),
                     array.len,
                     go_type(array.child),
                     min_len,
@@ -258,7 +258,7 @@ fn emit_struct(
                 try printer.print_indented(
                     "{s:<[2]} {s}",
                     .{
-                        SourcePrinter.to_case_initialisms(
+                        SourceCodePrinter.to_case_initialisms(
                             field.name,
                             .pascal_case,
                             go_initialisms,
@@ -297,7 +297,11 @@ fn emit_struct(
                     if (comptime std.mem.eql(u8, "padding", field.name)) continue;
 
                     try printer.print_indented("f.{s} = ((o.Flags >> {}) & 0x1) == 1", .{
-                        SourcePrinter.to_case_initialisms(field.name, .pascal_case, go_initialisms),
+                        SourceCodePrinter.to_case_initialisms(
+                            field.name,
+                            .pascal_case,
+                            go_initialisms,
+                        ),
                         i,
                     });
                 },
@@ -313,7 +317,7 @@ fn emit_struct(
     }
 }
 
-pub fn generate_bindings(printer: *SourcePrinter) !void {
+pub fn generate_bindings(printer: *SourceCodePrinter) !void {
     @setEvalBranchQuota(100_000);
 
     try printer.write(
@@ -374,7 +378,7 @@ pub fn main(init: std.process.Init) !void {
     const allocator = arena.allocator();
 
     var buffer: std.Io.Writer.Allocating = .init(allocator);
-    var printer = SourcePrinter.init(allocator, &buffer.writer, .{
+    var printer = SourceCodePrinter.init(allocator, &buffer.writer, .{
         .indent_width = 1,
         .indent_char = '\t',
         .comment_marker = "//",

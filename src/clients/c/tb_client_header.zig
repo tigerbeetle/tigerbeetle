@@ -4,7 +4,7 @@ const assert = std.debug.assert;
 const vsr = @import("vsr");
 const exports = vsr.tb_client.exports;
 const stdx = vsr.stdx;
-const SourcePrinter = stdx.SourcePrinter;
+const SourceCodePrinter = stdx.SourceCodePrinter;
 
 const type_mappings = .{
     .{ exports.tb_account_flags, "TB_ACCOUNT_FLAGS" },
@@ -85,7 +85,7 @@ fn resolve_c_type(comptime Type: type) []const u8 {
 }
 
 fn emit_enum(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime Type: type,
     comptime type_info: anytype,
     comptime c_name: []const u8,
@@ -105,7 +105,7 @@ fn emit_enum(
         }
 
         if (!skip) {
-            const field_name = SourcePrinter.to_case(field.name, .upper_case);
+            const field_name = SourceCodePrinter.to_case(field.name, .upper_case);
             if (@typeInfo(Type) == .@"enum") {
                 const int_value = @intFromEnum(@field(Type, field.name));
                 try printer.print_indented("{s}_{s} = {s},", .{
@@ -133,7 +133,7 @@ fn emit_enum(
 }
 
 fn emit_struct(
-    printer: *SourcePrinter,
+    printer: *SourceCodePrinter,
     comptime type_info: anytype,
     comptime c_name: []const u8,
 ) !void {
@@ -170,7 +170,7 @@ pub fn main(init: std.process.Init) !void {
 
     var buffer_allocating: std.Io.Writer.Allocating = .init(allocator);
     const buffer = &buffer_allocating.writer;
-    var printer = SourcePrinter.init(allocator, buffer, .{
+    var printer = SourceCodePrinter.init(allocator, buffer, .{
         .indent_width = 4,
         .indent_char = ' ',
         .comment_marker = "//",

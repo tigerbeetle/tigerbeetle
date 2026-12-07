@@ -148,16 +148,6 @@ pub const QueueOverflow = enum {
     reject_publish_dlx,
 };
 
-/// Converts a snake_case identifier to kebab-case at comptime.
-fn to_kebab_case(comptime snake_case: []const u8) []const u8 {
-    comptime {
-        var output: [snake_case.len]u8 = undefined;
-        for (snake_case, &output) |byte, *char| char.* = if (byte == '_') '-' else byte;
-        const result = output;
-        return &result;
-    }
-}
-
 /// A set of implementation-defined arguments for the declaration.
 /// The syntax and semantics of these arguments are specific to RabbitMQ.
 pub const QueueDeclareArguments = struct {
@@ -345,3 +335,20 @@ pub const BasicNackOptions = struct {
     /// this indicates rejection of all outstanding messages.
     multiple: bool,
 };
+
+/// Converts a snake_case identifier to kebab-case at comptime.
+fn to_kebab_case(comptime snake_case: []const u8) []const u8 {
+    comptime {
+        var output: [snake_case.len]u8 = undefined;
+        for (snake_case, &output) |byte, *char| char.* = if (byte == '_') '-' else byte;
+        const result = output;
+        return &result;
+    }
+}
+
+test "to_kebab_case" {
+    try std.testing.expectEqualStrings("", to_kebab_case(""));
+    try std.testing.expectEqualStrings("test", to_kebab_case("test"));
+    try std.testing.expectEqualStrings("test-identifier", to_kebab_case("test_identifier"));
+    try std.testing.expectEqualStrings("reject-publish-dlx", to_kebab_case("reject_publish_dlx"));
+}

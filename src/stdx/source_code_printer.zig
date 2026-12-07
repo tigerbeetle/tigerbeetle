@@ -7,9 +7,14 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-const Casing = @import("stdx.zig").Casing;
+pub const Casing = enum {
+    camel_case,
+    pascal_case,
+    snake_case,
+    upper_case,
+};
 
-pub const SourcePrinter = struct {
+pub const SourceCodePrinter = struct {
     pub const Options = struct {
         indent_width: u32,
         indent_char: u8,
@@ -33,7 +38,7 @@ pub const SourcePrinter = struct {
         allocator: std.mem.Allocator,
         writer: *std.Io.Writer,
         options: Options,
-    ) SourcePrinter {
+    ) SourceCodePrinter {
         return .{
             .allocator = allocator,
             .writer = writer,
@@ -42,57 +47,61 @@ pub const SourcePrinter = struct {
         };
     }
 
-    pub fn indent(printer: *SourcePrinter) void {
+    pub fn indent(printer: *SourceCodePrinter) void {
         printer.level += 1;
         assert(printer.level > printer.options.start_level);
     }
 
-    pub fn dedent(printer: *SourcePrinter) void {
+    pub fn dedent(printer: *SourceCodePrinter) void {
         assert(printer.level > printer.options.start_level);
         printer.level -= 1;
     }
 
-    pub fn reset_indent(printer: *SourcePrinter) void {
+    pub fn reset_indent(printer: *SourceCodePrinter) void {
         assert(printer.level >= printer.options.start_level);
         printer.level = printer.options.start_level;
     }
 
     // Starts a line the caller has to finish.
-    pub fn write_indent(printer: SourcePrinter) !void {
+    pub fn write_indent(printer: SourceCodePrinter) !void {
         const width = printer.level * printer.options.indent_width;
         try printer.writer.splatByteAll(printer.options.indent_char, width);
     }
 
     // Used for alignment, not indenting.
-    pub fn write_padding(printer: SourcePrinter, count: usize) !void {
+    pub fn write_padding(printer: SourceCodePrinter, count: usize) !void {
         try printer.writer.splatByteAll(' ', count);
     }
 
-    pub fn write(printer: SourcePrinter, bytes: []const u8) !void {
+    pub fn write(printer: SourceCodePrinter, bytes: []const u8) !void {
         try printer.writer.writeAll(bytes);
     }
 
-    pub fn print(printer: SourcePrinter, comptime fmt: []const u8, args: anytype) !void {
+    pub fn print(printer: SourceCodePrinter, comptime fmt: []const u8, args: anytype) !void {
         try printer.writer.print(fmt, args);
     }
 
-    pub fn write_empty_line(printer: SourcePrinter) !void {
+    pub fn write_empty_line(printer: SourceCodePrinter) !void {
         try printer.write("\n");
     }
 
-    pub fn write_indented(printer: SourcePrinter, bytes: []const u8) !void {
+    pub fn write_indented(printer: SourceCodePrinter, bytes: []const u8) !void {
         try printer.write_indent();
         try printer.write(bytes);
         try printer.write("\n");
     }
 
-    pub fn print_indented(printer: SourcePrinter, comptime fmt: []const u8, args: anytype) !void {
+    pub fn print_indented(
+        printer: SourceCodePrinter,
+        comptime fmt: []const u8,
+        args: anytype,
+    ) !void {
         try printer.write_indent();
         try printer.print(fmt ++ "\n", args);
     }
 
     pub fn string_alloc(
-        printer: *SourcePrinter,
+        printer: *SourceCodePrinter,
         comptime fmt: []const u8,
         args: anytype,
     ) ![]const u8 {
@@ -119,7 +128,11 @@ pub const SourcePrinter = struct {
         };
     }
 
-    pub fn to_case_alloc(printer: *SourcePrinter, casing: Casing, input: []const u8) ![]const u8 {
+    pub fn to_case_alloc(
+        printer: *SourceCodePrinter,
+        casing: Casing,
+        input: []const u8,
+    ) ![]const u8 {
         const output = try printer.allocator.alloc(u8, input.len * 2);
         const len = write_case(output, input, casing, printer.options.initialisms orelse &.{});
         return output[0..len];
@@ -224,23 +237,23 @@ pub const Words = struct {
 };
 
 test "to_case" {
-    try std.testing.expectEqualStrings("createAccounts", comptime SourcePrinter.to_case(
+    try std.testing.expectEqualStrings("createAccounts", comptime SourceCodePrinter.to_case(
         "create_accounts",
         .camel_case,
     ));
-    try std.testing.expectEqualStrings("CreateTransfers", comptime SourcePrinter.to_case(
+    try std.testing.expectEqualStrings("CreateTransfers", comptime SourceCodePrinter.to_case(
         "create_transfers",
         .pascal_case,
     ));
-    try std.testing.expectEqualStrings("GET_ACCOUNT_BALANCES", comptime SourcePrinter.to_case(
+    try std.testing.expectEqualStrings("GET_ACCOUNT_BALANCES", comptime SourceCodePrinter.to_case(
         "get_account_balances",
         .upper_case,
     ));
-    try std.testing.expectEqualStrings("create_account_status", comptime SourcePrinter.to_case(
+    try std.testing.expectEqualStrings("create_account_status", comptime SourceCodePrinter.to_case(
         "CreateAccountStatus",
         .snake_case,
     ));
-    try std.testing.expectEqualStrings("tb_uint128_range_t", comptime SourcePrinter.to_case(
+    try std.testing.expectEqualStrings("tb_uint128_range_t", comptime SourceCodePrinter.to_case(
         "TbUint128Range_t",
         .snake_case,
     ));
@@ -248,12 +261,12 @@ test "to_case" {
 
 test "to_case_initialisms" {
     const initialisms: []const []const u8 = &.{ "id", "ok" };
-    try std.testing.expectEqualStrings("UserID", comptime SourcePrinter.to_case_initialisms(
+    try std.testing.expectEqualStrings("UserID", comptime SourceCodePrinter.to_case_initialisms(
         "user_id",
         .pascal_case,
         initialisms,
     ));
-    try std.testing.expectEqualStrings("idOK", comptime SourcePrinter.to_case_initialisms(
+    try std.testing.expectEqualStrings("idOK", comptime SourceCodePrinter.to_case_initialisms(
         "id_ok",
         .camel_case,
         initialisms,
@@ -264,7 +277,7 @@ test "to_case_alloc" {
     var arena_instance = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_instance.deinit();
 
-    var printer = SourcePrinter.init(arena_instance.allocator(), undefined, .{
+    var printer = SourceCodePrinter.init(arena_instance.allocator(), undefined, .{
         .indent_width = 1,
         .indent_char = ' ',
         .comment_marker = "//",
