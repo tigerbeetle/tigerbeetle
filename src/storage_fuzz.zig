@@ -87,6 +87,7 @@ pub fn main(gpa: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
             .dir_fd = 0,
             .fd = 0,
             .purpose = .open,
+            .durable = .{},
         };
         // NB: Intentionally skipping deinit to avoid closing stdin.
 

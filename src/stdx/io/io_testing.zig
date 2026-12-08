@@ -15,6 +15,8 @@ pub const IO = struct {
     pub const NextTickSource = common.NextTickSource;
     pub const OpenDataFilePurpose = common.OpenDataFilePurpose;
 
+    pub const dsync_all = true;
+
     pub const File = struct {
         buffer: []u8,
 
