@@ -89,6 +89,7 @@ pub fn StorageType(comptime IO: type) type {
         pub const Flush = struct {
             completion: IO.Completion,
             callback: *const fn (write: *Storage.Flush) void,
+            writes_completed: u64,
         };
 
         pub const NextTick = IO.Completion;
@@ -99,8 +100,11 @@ pub fn StorageType(comptime IO: type) type {
         tracer: *Tracer,
         dir_fd: IO.fd_t,
         fd: IO.fd_t,
-        unflushed: u64 = 0,
         purpose: IO.OpenDataFilePurpose,
+        durable: struct {
+            writes_completed: u64 = 0,
+            writes_persisted: u64 = 0,
+        },
 
         pub fn init(io: *IO, tracer: *Tracer, options: struct {
             path: []const u8,
@@ -131,19 +135,38 @@ pub fn StorageType(comptime IO: type) type {
                 .dir_fd = dir_fd,
                 .fd = fd,
                 .purpose = options.purpose,
+                .durable = .{},
             };
         }
 
         pub fn deinit(storage: *Storage) void {
             assert(storage.fd != IO.INVALID_FILE);
             assert(storage.dir_fd != IO.INVALID_FILE);
-            assert(storage.unflushed == 0);
+            assert(storage.completed_writes_flushed());
 
             stdx.posix.close(storage.fd);
             storage.fd = IO.INVALID_FILE;
 
             stdx.posix.close(storage.dir_fd);
             storage.dir_fd = IO.INVALID_FILE;
+        }
+
+        /// Whether every completed write is flushed. Does not take in-flight writes into account.
+        /// Callers that want a full write barrier must also ensure there are no in-flight writes.
+        pub fn completed_writes_flushed(storage: *const Storage) bool {
+            assert(storage.durable.writes_persisted <= storage.durable.writes_completed);
+            if (IO.dsync_all) {
+                assert(builtin.os.tag == .windows or builtin.os.tag == .linux);
+                assert(storage.durable.writes_completed == 0);
+            }
+            return storage.durable.writes_completed == storage.durable.writes_persisted;
+        }
+
+        fn write_flush_needed(storage: *const Storage, zone: vsr.Zone) bool {
+            if (IO.dsync_all) return false;
+            if (storage.purpose == .format) return true;
+            assert(zone.dsync() or zone == .grid);
+            return !zone.dsync();
         }
 
         pub fn run(storage: *Storage) void {
@@ -386,13 +409,7 @@ pub fn StorageType(comptime IO: type) type {
             self.assert_bounds(write.buffer, write.offset);
 
             const dsync = if (self.purpose == .format) false else write.zone.dsync();
-
-            if (!dsync) {
-                if (self.purpose != .format) {
-                    assert(write.zone == .grid);
-                }
-                self.unflushed += 1;
-            }
+            if (!dsync and self.purpose != .format) assert(write.zone == .grid);
 
             self.io.write(
                 *Storage,
@@ -453,6 +470,7 @@ pub fn StorageType(comptime IO: type) type {
                     write.start.?.until(self.tracer.time.monotonic()),
                 );
 
+                self.durable.writes_completed += @intFromBool(self.write_flush_needed(write.zone));
                 write.callback(write);
                 return;
             }
@@ -465,43 +483,31 @@ pub fn StorageType(comptime IO: type) type {
             callback: *const fn (flush: *Storage.Flush) void,
             flush: *Storage.Flush,
         ) void {
+            assert(!IO.dsync_all);
+            assert(!self.completed_writes_flushed());
+
             flush.* = .{
                 .completion = undefined,
                 .callback = callback,
+                .writes_completed = self.durable.writes_completed,
             };
 
-            if (IO.dsync_all) {
-                // Both Windows and Linux have fast writes with O_DSYNC or equivalent, which are
-                // always enabled and thus don't need an explicit fsync.
-                assert(builtin.os.tag == .windows or builtin.os.tag == .linux);
-
-                self.unflushed = 0;
-                return self.fsync_callback(&flush.completion, {});
-            }
-
-            assert(builtin.os.tag == .macos);
-            self.io.fsync(
-                *Storage,
-                self,
-                fsync_callback,
-                &flush.completion,
-                self.fd,
-            );
+            self.io.fsync(*Storage, self, flush_sectors_callback, &flush.completion, self.fd);
         }
 
-        fn fsync_callback(
-            self: *Storage,
+        fn flush_sectors_callback(
+            storage: *Storage,
             completion: *IO.Completion,
             result: IO.FsyncError!void,
         ) void {
             _ = result catch @panic("fsync failure");
+            const flush: *Storage.Flush = @fieldParentPtr("completion", completion);
 
-            const flush: *Storage.Flush = @fieldParentPtr(
-                "completion",
-                completion,
-            );
+            assert(!IO.dsync_all);
+            assert(flush.writes_completed <= storage.durable.writes_completed);
+            assert(storage.durable.writes_persisted < flush.writes_completed);
 
-            self.unflushed = 0;
+            storage.durable.writes_persisted = flush.writes_completed;
             flush.callback(flush);
         }
 

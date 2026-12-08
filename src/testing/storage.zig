@@ -64,6 +64,10 @@ pub const Storage = struct {
         write_latency_min: Duration = .{ .ns = 0 },
         /// Average number of ticks it may take to write data. Must be >= write_latency_min.
         write_latency_mean: Duration = .{ .ns = 0 },
+        /// Minimum number of ticks it may take to flush (fsync) completed writes.
+        flush_latency_min: Duration = .{ .ns = 0 },
+        /// Average number of ticks it may take to flush. Must be >= flush_latency_min.
+        flush_latency_mean: Duration = .{ .ns = 0 },
 
         /// Chance out of 100 that a read will corrupt a sector, if the target memory is within
         /// a faulty area of this replica.
@@ -126,7 +130,9 @@ pub const Storage = struct {
     };
 
     pub const Flush = struct {
-        callback: *const fn (write: *Storage.Flush) void,
+        callback: *const fn (flush: *Storage.Flush) void,
+        writes_completed: u64,
+        ready_at: Instant,
     };
 
     pub const NextTick = struct {
@@ -193,7 +199,13 @@ pub const Storage = struct {
 
     reads: stdx.PriorityQueueType(*Storage.Read, Storage.Read.less_than),
     writes: stdx.PriorityQueueType(*Storage.Write, Storage.Write.less_than),
-    unflushed: u64 = 0,
+    durable: struct {
+        writes_completed: u64 = 0,
+        writes_persisted: u64 = 0,
+    } = .{},
+
+    /// There is at most one flush at a time, so we don't need a queue.
+    flush: ?*Storage.Flush = null,
 
     ticks: u64 = 0,
     next_tick_queue: QueueType(NextTick) = QueueType(NextTick).init(.{
@@ -205,6 +217,7 @@ pub const Storage = struct {
         assert(options.size <= constants.storage_size_limit_max);
         assert(options.write_latency_mean.ns >= options.write_latency_min.ns);
         assert(options.read_latency_mean.ns >= options.read_latency_min.ns);
+        assert(options.flush_latency_mean.ns >= options.flush_latency_min.ns);
         if (options.fault_atlas != null) assert(options.replica_index != null);
 
         const prng = stdx.PRNG.from_seed(options.seed);
@@ -254,9 +267,8 @@ pub const Storage = struct {
     }
 
     pub fn deinit(storage: *Storage, allocator: mem.Allocator) void {
-        // The VOPR doesn't always finish runs at a checkpoint, so there may be unflushed writes
-        // still present.
-        maybe(storage.unflushed > 0);
+        // The VOPR doesn't always finish runs at a checkpoint, so there may be unflushed writes.
+        maybe(storage.durable.writes_persisted < storage.durable.writes_completed);
 
         storage.writes.deinit(allocator);
         storage.reads.deinit(allocator);
@@ -284,6 +296,8 @@ pub const Storage = struct {
         }
         while (storage.reads.pop()) |_| {}
         storage.next_tick_queue.reset();
+        storage.durable = .{};
+        storage.flush = null;
 
         assert(storage.writes.items.len == 0);
         assert(storage.reads.items.len == 0);
@@ -374,6 +388,11 @@ pub const Storage = struct {
             const write = storage.writes.pop().?;
             storage.write_sectors_finish(write);
             advanced = true;
+        } else if (storage.flush) |flush| {
+            if (flush.ready_at.ns <= storage.tick_instant().ns) {
+                storage.flush_sectors_finish(flush);
+                advanced = true;
+            }
         }
 
         // Process the queues in a single loop, since their callbacks may append to each other.
@@ -599,7 +618,6 @@ pub const Storage = struct {
         };
 
         // We ensure the capacity is sufficient for constants.iops_write_max in init()
-        storage.unflushed += 1;
         storage.writes.push(write);
     }
 
@@ -626,6 +644,7 @@ pub const Storage = struct {
             write.buffer,
         );
 
+        storage.durable.writes_completed += @intFromBool(!write.zone.dsync());
         write.callback(write);
     }
 
@@ -679,14 +698,42 @@ pub const Storage = struct {
         }
     }
 
+    pub fn completed_writes_flushed(storage: *const Storage) bool {
+        assert(storage.durable.writes_persisted <= storage.durable.writes_completed);
+        return storage.durable.writes_persisted == storage.durable.writes_completed;
+    }
+
     pub fn flush_sectors(
         storage: *Storage,
         callback: *const fn (flush: *Storage.Flush) void,
         flush: *Storage.Flush,
     ) void {
-        storage.unflushed = 0;
-        flush.callback = callback;
+        assert(!storage.completed_writes_flushed());
+        assert(storage.flush == null);
+
+        flush.* = .{
+            .callback = callback,
+            .writes_completed = storage.durable.writes_completed,
+            .ready_at = storage.tick_instant().add(storage.flush_latency()),
+        };
+        storage.flush = flush;
+    }
+
+    fn flush_sectors_finish(storage: *Storage, flush: *Storage.Flush) void {
+        assert(storage.flush == flush);
+        assert(flush.writes_completed <= storage.durable.writes_completed);
+        assert(storage.durable.writes_persisted < flush.writes_completed);
+
+        storage.flush = null;
+        storage.durable.writes_persisted = flush.writes_completed;
         flush.callback(flush);
+    }
+
+    fn flush_latency(storage: *Storage) Duration {
+        return storage.latency(
+            storage.options.flush_latency_min,
+            storage.options.flush_latency_mean,
+        );
     }
 
     fn read_latency(storage: *Storage) Duration {
