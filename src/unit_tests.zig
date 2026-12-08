@@ -2,6 +2,7 @@ comptime {
     _ = @import("aof.zig");
     _ = @import("cdc/amqp.zig");
     _ = @import("cdc/amqp/protocol.zig");
+    _ = @import("cdc/amqp/types.zig");
     _ = @import("cdc/runner.zig");
     _ = @import("clients/c/tb_client.zig");
     _ = @import("clients/c/tb_client/batch.zig");

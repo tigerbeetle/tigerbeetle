@@ -26,7 +26,7 @@ pub const SourceCodePrinter = struct {
         /// For example, "xml" and "http" are initialisms, and would be
         /// printed as `XMLHTTPRequest` in PascalCase and `xmlHTTPRequest` in
         /// camelCase.
-        initialisms: ?[]const []const u8 = null,
+        initialisms: []const []const u8 = &.{},
     };
 
     allocator: std.mem.Allocator,
@@ -129,12 +129,12 @@ pub const SourceCodePrinter = struct {
         comptime casing: Casing,
         comptime initialisms: []const []const u8,
     ) []const u8 {
-        return comptime blk: {
+        const result = comptime blk: {
             var output: [input.len * 2]u8 = undefined;
             const len = write_case(&output, input, casing, initialisms);
-            const result = output[0..len].*;
-            break :blk &result;
+            break :blk output[0..len].*;
         };
+        return &result;
     }
 
     pub fn to_case_alloc(
@@ -143,7 +143,7 @@ pub const SourceCodePrinter = struct {
         input: []const u8,
     ) ![]const u8 {
         const output = try printer.allocator.alloc(u8, input.len * 2);
-        const len = write_case(output, input, casing, printer.options.initialisms orelse &.{});
+        const len = write_case(output, input, casing, printer.options.initialisms);
         return output[0..len];
     }
 
@@ -211,11 +211,10 @@ pub const SourceCodePrinter = struct {
 
 // Any run of characters that isn't alphanumeric is a word break for
 // conversion purposes, as is a lowercase letter or digit followed by an
-// uppercase letter.  With `include_underscore`, `_` is part of a word.
-pub const Words = struct {
+// uppercase letter.
+const Words = struct {
     input: []const u8,
     index: usize = 0,
-    include_underscore: bool = false,
 
     fn init(input: []const u8) Words {
         return .{ .input = input };
@@ -223,21 +222,24 @@ pub const Words = struct {
 
     pub fn next(words: *Words) ?[]const u8 {
         var start = words.index;
-        while (start < words.input.len and !words.is_word_char(words.input[start])) start += 1;
+        while (start < words.input.len and !std.ascii.isAlphanumeric(words.input[start])) {
+            start += 1;
+        }
+
         if (start == words.input.len) {
             words.index = start;
             return null;
         }
 
         var end = start + 1;
-        while (end < words.input.len and words.is_word_char(words.input[end]) and
-            !is_camel_boundary(words.input[end - 1], words.input[end])) end += 1;
+        while (end < words.input.len and std.ascii.isAlphanumeric(words.input[end]) and
+            !is_camel_boundary(words.input[end - 1], words.input[end]))
+        {
+            end += 1;
+        }
+
         words.index = end;
         return words.input[start..end];
-    }
-
-    fn is_word_char(words: *const Words, char: u8) bool {
-        return std.ascii.isAlphanumeric(char) or (char == '_' and words.include_underscore);
     }
 
     fn is_camel_boundary(previous: u8, current: u8) bool {

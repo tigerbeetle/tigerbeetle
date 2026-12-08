@@ -338,12 +338,14 @@ pub const BasicNackOptions = struct {
 
 /// Converts a snake_case identifier to kebab-case at comptime.
 fn to_kebab_case(comptime snake_case: []const u8) []const u8 {
-    comptime {
+    const result: [snake_case.len]u8 = comptime blk: {
         var output: [snake_case.len]u8 = undefined;
-        for (snake_case, &output) |byte, *char| char.* = if (byte == '_') '-' else byte;
-        const result = output;
-        return &result;
-    }
+        for (snake_case, 0..) |char, i| {
+            output[i] = if (char == '_') '-' else char;
+        }
+        break :blk output;
+    };
+    return &result;
 }
 
 test "to_kebab_case" {
