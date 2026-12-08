@@ -391,6 +391,18 @@ pub fn build_with_options(
         .target = options.target,
     });
 
+    // zig build fuzz -- --events-max=100 lsm_tree 123
+    const fuzz = build_fuzz(b, .{
+        .fuzz = build_steps.fuzz,
+        .fuzz_build = build_steps.fuzz_build,
+    }, .{
+        .stdx_module = stdx_module,
+        .vsr_options_test = vsr_options_test,
+        .target = options.target,
+        .mode = options.mode,
+        .print_exe = build_options.print_exe,
+    });
+
     // zig build test -- "test filter"
     try build_test(b, abi_builder, .{
         .test_unit = build_steps.test_unit,
@@ -403,6 +415,7 @@ pub fn build_with_options(
     }, .{
         .ci = options.ci,
         .scripts = scripts,
+        .fuzz = fuzz,
         .stdx_module = stdx_module,
         .llvm_objcopy = build_options.llvm_objcopy,
         .tb_client_header = tb_client.header,
@@ -433,18 +446,6 @@ pub fn build_with_options(
         .print_exe = build_options.print_exe,
         .vopr_state_machine = build_options.vopr_state_machine,
         .vopr_log = build_options.vopr_log,
-    });
-
-    // zig build fuzz -- --events-max=100 lsm_tree 123
-    build_fuzz(b, .{
-        .fuzz = build_steps.fuzz,
-        .fuzz_build = build_steps.fuzz_build,
-    }, .{
-        .stdx_module = stdx_module,
-        .vsr_options_test = vsr_options_test,
-        .target = options.target,
-        .mode = options.mode,
-        .print_exe = build_options.print_exe,
     });
 
     // zig build vortex -- --replica-count=3 --test-duration=1m
@@ -1032,6 +1033,7 @@ fn build_test(
     options: struct {
         ci: bool,
         scripts: *std.Build.Step.Compile,
+        fuzz: *std.Build.Step.Compile,
         llvm_objcopy: ?[]const u8,
         stdx_module: *std.Build.Module,
         tb_client_header: std.Build.LazyPath,
@@ -1110,6 +1112,14 @@ fn build_test(
     if (b.args == null) {
         steps.@"test".dependOn(steps.test_integration);
         steps.@"test".dependOn(steps.test_fmt);
+    }
+
+    if (options.ci) {
+        const run_artifact = b.addRunArtifact(options.fuzz);
+        run_artifact.addArgs(&.{"smoke"});
+        run_artifact.stdio_limit = .limited(128 * MiB); // Prevent error.StreamTooLong.
+        hide_stderr(run_artifact);
+        steps.@"test".dependOn(&run_artifact.step);
     }
 
     if (options.ci and @TypeOf(abi_builder) == *const TigerBeetleABI) {
@@ -1375,7 +1385,7 @@ fn build_fuzz(
         mode: std.builtin.OptimizeMode,
         print_exe: bool,
     },
-) void {
+) *std.Build.Step.Compile {
     const fuzz_exe = b.addExecutable(.{
         .name = "fuzz",
         .root_module = b.createModule(.{
@@ -1393,6 +1403,8 @@ fn build_fuzz(
     const fuzz_run = b.addRunArtifact(fuzz_exe);
     if (b.args) |args| fuzz_run.addArgs(args);
     steps.fuzz.dependOn(&fuzz_run.step);
+
+    return fuzz_exe;
 }
 
 fn build_scripts(
