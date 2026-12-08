@@ -3,6 +3,54 @@
 Subscribe to the [announcements issue #2231](https://github.com/tigerbeetle/tigerbeetle/issues/2231)
 to receive notifications about breaking changes and critical issues!
 
+## TigerBeetle 0.18.1
+
+Released: 2026-12-07
+
+### Safety And Performance
+
+- [32fcf72](https://github.com/tigerbeetle/tigerbeetle/commit/32fcf72207b52e7562694fbf252f830463872510)
+
+  Fix Linux client Epoll registration bug. In particular, this bug could cause 0.18.0 clients to
+  disconnect if the maximum TCP buffer size from the OS is too small.
+
+- [625e533](https://github.com/tigerbeetle/tigerbeetle/pull/3959)
+
+  Improve Python client performance by encoding/decoding batches with structs.
+
+- [b1d553d](https://github.com/tigerbeetle/tigerbeetle/commit/b1d553da0af0ccc79645ebe7fb2851afa88f953f)
+
+  Prevent transfers from expiring before `expires_at` when multiple transfers share an exact expiry.
+
+- [306f582](https://github.com/tigerbeetle/tigerbeetle/commit/306f5822d329e2a5618bb1a0c8e2b2073d1cd2c4)
+
+  Fix AOF merge of corrupted file.
+
+### Features
+
+- [b595841](https://github.com/tigerbeetle/tigerbeetle/commit/b5958419b082656de469499cc16f5cd2e3157033),
+  [95e8ea1](https://github.com/tigerbeetle/tigerbeetle/commit/95e8ea13890517c59d61bac3d621cc304bc8582d)
+
+  Fix inconsistencies, typos, and other errors across all client READMEs.
+
+### Internals
+
+- [312c641](https://github.com/tigerbeetle/tigerbeetle/commit/312c641c2b4c89344402e184524be3b833af4c13)
+
+  Refactor Java conformance tests.
+
+- [afc4a1a](https://github.com/tigerbeetle/tigerbeetle/commit/afc4a1a90602559c7e66698700ab3cc0f9ea07a1)
+
+  Run client tests and samples with the same `tmp_tigerbeetle` instance.
+
+- [73b0700](https://github.com/tigerbeetle/tigerbeetle/commit/73b07002fc95b7414a69d053ed9783f23d99d500)
+
+  Unify IO backend to one type (`stdx.IO`), with implementation selected at compile-time.
+
+### TigerTracks 🎧
+
+- [Breathing](https://www.youtube.com/watch?v=gQwGqpbpL80)
+
 ## TigerBeetle 0.18.0
 
 Released: 2026-11-27
