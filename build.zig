@@ -400,6 +400,7 @@ pub fn build_with_options(
         .test_fmt = build_steps.test_fmt,
         .test_docs = build_steps.docs,
         .@"test" = build_steps.@"test",
+        .fuzz_build = build_steps.fuzz_build,
     }, .{
         .ci = options.ci,
         .scripts = scripts,
@@ -1028,6 +1029,7 @@ fn build_test(
         test_fmt: *std.Build.Step,
         test_docs: *std.Build.Step,
         @"test": *std.Build.Step,
+        fuzz_build: *std.Build.Step,
     },
     options: struct {
         ci: bool,
@@ -1110,6 +1112,10 @@ fn build_test(
     if (b.args == null) {
         steps.@"test".dependOn(steps.test_integration);
         steps.@"test".dependOn(steps.test_fmt);
+    }
+
+    if (options.ci) {
+        steps.@"test".dependOn(steps.fuzz_build);
     }
 
     if (options.ci and @TypeOf(abi_builder) == *const TigerBeetleABI) {
