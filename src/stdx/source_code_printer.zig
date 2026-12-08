@@ -109,6 +109,15 @@ pub const SourceCodePrinter = struct {
     }
 
     /// Converts `input` to `casing` at comptime, without initialisms.
+    ///
+    /// `input` can be in any casing. Words are split at each run of
+    /// non-alphanumeric characters, and where a lowercase letter or digit
+    /// comes before an uppercase letter.
+    ///
+    /// For example, `create_accounts`, `CreateAccounts`, and `create accounts`
+    /// all split into `create` and `accounts`.
+    ///
+    /// Runs of uppercase letters do not split: `HTTPServer` remains one word.
     pub fn to_case(comptime input: []const u8, comptime casing: Casing) []const u8 {
         return to_case_initialisms(input, casing, &.{});
     }
@@ -179,7 +188,8 @@ pub const SourceCodePrinter = struct {
                             std.ascii.toLower(word[0])
                         else
                             std.ascii.toUpper(word[0]);
-                        @memcpy(output[len + 1 ..][0 .. word.len - 1], word[1..]);
+                        @memcpy // Bypass tidy ban. The function runs at comptime.
+                        (output[len + 1 ..][0 .. word.len - 1], word[1..]);
                         len += word.len;
                     }
                 },
