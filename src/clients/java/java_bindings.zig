@@ -2,7 +2,9 @@ const std = @import("std");
 
 const vsr = @import("vsr");
 const stdx = vsr.stdx;
-const SourceCodePrinter = stdx.SourceCodePrinter;
+const to_case = stdx.source_code_generator.to_case;
+const Printer = stdx.source_code_generator.Printer;
+
 const tb = vsr.tigerbeetle;
 const tb_client = vsr.tb_client;
 const exports = tb_client.exports;
@@ -207,7 +209,7 @@ fn get_mapped_type_name(comptime Type: type) ?[]const u8 {
 }
 
 fn emit_enum(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime Type: type,
     comptime mapping: TypeMapping,
     comptime int_type: []const u8,
@@ -253,7 +255,7 @@ fn emit_enum(
 
         const int_value = @intFromEnum(@field(Type, field.name));
         try printer.print_indented("{[enum_name]s}(({[int_type]s}) {[value]s}){[separator]c}", .{
-            .enum_name = SourceCodePrinter.to_case(field.name, .pascal_case),
+            .enum_name = to_case(field.name, .{ .pascal_case = .{} }),
             .int_type = int_type,
             .value = if (int_value == std.math.maxInt(@TypeOf(int_value)))
                 std.fmt.comptimePrint("0x{X}", .{int_value})
@@ -285,7 +287,7 @@ fn emit_enum(
     inline for (fields) |field| {
         const int_value = @intFromEnum(@field(Type, field.name));
         try printer.print_indented("case {[int_cast]s}{[value]s}: return {[enum_name]s};", .{
-            .enum_name = SourceCodePrinter.to_case(field.name, .pascal_case),
+            .enum_name = to_case(field.name, .{ .pascal_case = .{} }),
             // Explicitly cast numeric literals to types other than `int`.
             .int_cast = if (std.mem.eql(u8, int_type, "int")) "" else "(" ++ int_type ++ ")",
             .value = if (int_value == std.math.maxInt(@TypeOf(int_value)))
@@ -310,7 +312,7 @@ fn emit_enum(
 }
 
 fn emit_packed_enum(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime type_info: anytype,
     comptime mapping: TypeMapping,
     comptime int_type: []const u8,
@@ -349,7 +351,7 @@ fn emit_packed_enum(
         try printer.print_indented("{[int_type]s} {[enum_name]s} = " ++
             "({[int_type]s}) (1 << {[value]d});", .{
             .int_type = int_type,
-            .enum_name = SourceCodePrinter.to_case(field.name, .upper_case),
+            .enum_name = to_case(field.name, .upper_case),
             .value = i,
         });
     }
@@ -367,9 +369,9 @@ fn emit_packed_enum(
             \\
             \\
         , .{
-            .flag_name = SourceCodePrinter.to_case(field.name, .pascal_case),
+            .flag_name = to_case(field.name, .{ .pascal_case = .{} }),
             .int_type = int_type,
-            .enum_name = SourceCodePrinter.to_case(field.name, .upper_case),
+            .enum_name = to_case(field.name, .upper_case),
         });
     }
 
@@ -402,7 +404,7 @@ fn batch_type(comptime Type: type) []const u8 {
 }
 
 fn emit_batch(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime type_info: anytype,
     comptime mapping: TypeMapping,
     comptime size: usize,
@@ -438,7 +440,7 @@ fn emit_batch(
     for (0..2) |_| printer.indent();
     inline for (type_info.fields) |field| {
         try printer.print_indented("int {[field_name]s} = {[offset]d};", .{
-            .field_name = SourceCodePrinter.to_case(field.name, .pascal_case),
+            .field_name = to_case(field.name, .{ .pascal_case = .{} }),
             .offset = offset,
         });
 
@@ -489,7 +491,7 @@ fn emit_batch(
 }
 
 fn emit_batch_accessors(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime mapping: TypeMapping,
     comptime field: anytype,
 ) !void {
@@ -529,7 +531,7 @@ fn emit_batch_accessors(
             \\
         , .{
             .visibility = if (is_private) "" else "public ",
-            .property = SourceCodePrinter.to_case(field.name, .pascal_case),
+            .property = to_case(field.name, .{ .pascal_case = .{} }),
             .array_len = @typeInfo(field.type).array.len,
         });
     } else {
@@ -543,7 +545,7 @@ fn emit_batch_accessors(
         , .{
             .visibility = if (is_private) "" else "public ",
             .java_type = java_type(field.type),
-            .property = SourceCodePrinter.to_case(field.name, .pascal_case),
+            .property = to_case(field.name, .{ .pascal_case = .{} }),
             .batch_type = batch_type(field.type),
             .return_expression = comptime if (@typeInfo(field.type) == .@"enum")
                 get_mapped_type_name(field.type).? ++ ".fromValue(value)"
@@ -560,7 +562,7 @@ fn emit_batch_accessors(
         \\     * @throws IllegalStateException if a {{@link #isReadOnly() read-only}} batch.
         \\
     , .{
-        .param_name = SourceCodePrinter.to_case(field.name, .camel_case),
+        .param_name = to_case(field.name, .{ .camel_case = .{} }),
     });
 
     if (mapping.docs_link) |docs_link| {
@@ -591,8 +593,8 @@ fn emit_batch_accessors(
             \\
             \\
         , .{
-            .property = SourceCodePrinter.to_case(field.name, .pascal_case),
-            .param_name = SourceCodePrinter.to_case(field.name, .camel_case),
+            .property = to_case(field.name, .{ .pascal_case = .{} }),
+            .param_name = to_case(field.name, .{ .camel_case = .{} }),
             .visibility = if (is_private or is_read_only) "" else "public ",
             .array_len = @typeInfo(field.type).array.len,
         });
@@ -604,8 +606,8 @@ fn emit_batch_accessors(
             \\
             \\
         , .{
-            .property = SourceCodePrinter.to_case(field.name, .pascal_case),
-            .param_name = SourceCodePrinter.to_case(field.name, .camel_case),
+            .property = to_case(field.name, .{ .pascal_case = .{} }),
+            .param_name = to_case(field.name, .{ .camel_case = .{} }),
             .visibility = if (is_private or is_read_only) "" else "public ",
             .batch_type = batch_type(field.type),
             .java_type = java_type(field.type),
@@ -622,7 +624,7 @@ fn emit_batch_accessors(
 // - A BigInteger, heap-allocated, for balances and amounts;
 // - Two 64-bit integers (long), stack-allocated, for both cases;
 fn emit_u128_batch_accessors(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime mapping: TypeMapping,
     comptime field: anytype,
 ) !void {
@@ -666,7 +668,7 @@ fn emit_u128_batch_accessors(
             \\
         , .{
             .visibility = if (is_private) "" else "public ",
-            .property = SourceCodePrinter.to_case(field.name, .pascal_case),
+            .property = to_case(field.name, .{ .pascal_case = .{} }),
         });
     } else {
         // Get array:
@@ -701,7 +703,7 @@ fn emit_u128_batch_accessors(
             \\
         , .{
             .visibility = if (is_private) "" else "public ",
-            .property = SourceCodePrinter.to_case(field.name, .pascal_case),
+            .property = to_case(field.name, .{ .pascal_case = .{} }),
         });
     }
 
@@ -741,7 +743,7 @@ fn emit_u128_batch_accessors(
         \\
     , .{
         .visibility = if (is_private) "" else "public ",
-        .property = SourceCodePrinter.to_case(field.name, .pascal_case),
+        .property = to_case(field.name, .{ .pascal_case = .{} }),
     });
 
     if (big_integer.contains(field.name)) {
@@ -753,7 +755,7 @@ fn emit_u128_batch_accessors(
             \\     * @throws IllegalStateException if a {{@link #isReadOnly() read-only}} batch.
             \\
         , .{
-            .param_name = SourceCodePrinter.to_case(field.name, .camel_case),
+            .param_name = to_case(field.name, .{ .camel_case = .{} }),
         });
 
         if (mapping.docs_link) |docs_link| {
@@ -780,8 +782,8 @@ fn emit_u128_batch_accessors(
             \\
         , .{
             .visibility = if (is_private or is_read_only) "" else "public ",
-            .property = SourceCodePrinter.to_case(field.name, .pascal_case),
-            .param_name = SourceCodePrinter.to_case(field.name, .camel_case),
+            .property = to_case(field.name, .{ .pascal_case = .{} }),
+            .param_name = to_case(field.name, .{ .camel_case = .{} }),
         });
     } else {
         // Set array:
@@ -793,7 +795,7 @@ fn emit_u128_batch_accessors(
             \\     * @throws IllegalStateException if a {{@link #isReadOnly() read-only}} batch.
             \\
         , .{
-            .param_name = SourceCodePrinter.to_case(field.name, .camel_case),
+            .param_name = to_case(field.name, .{ .camel_case = .{} }),
         });
 
         if (mapping.docs_link) |docs_link| {
@@ -820,8 +822,8 @@ fn emit_u128_batch_accessors(
             \\
         , .{
             .visibility = if (is_private or is_read_only) "" else "public ",
-            .property = SourceCodePrinter.to_case(field.name, .pascal_case),
-            .param_name = SourceCodePrinter.to_case(field.name, .camel_case),
+            .property = to_case(field.name, .{ .pascal_case = .{} }),
+            .param_name = to_case(field.name, .{ .camel_case = .{} }),
         });
     }
 
@@ -859,7 +861,7 @@ fn emit_u128_batch_accessors(
         \\
     , .{
         .visibility = if (is_private or is_read_only) "" else "public ",
-        .property = SourceCodePrinter.to_case(field.name, .pascal_case),
+        .property = to_case(field.name, .{ .pascal_case = .{} }),
     });
 
     // Set long without most significant bits
@@ -895,14 +897,14 @@ fn emit_u128_batch_accessors(
         \\
     , .{
         .visibility = if (is_private or is_read_only) "" else "public ",
-        .property = SourceCodePrinter.to_case(field.name, .pascal_case),
+        .property = to_case(field.name, .{ .pascal_case = .{} }),
     });
 }
 
 pub fn generate_bindings(
     comptime ZigType: type,
     comptime mapping: TypeMapping,
-    printer: *SourceCodePrinter,
+    printer: *Printer,
 ) !void {
     @setEvalBranchQuota(100_000);
 
@@ -934,8 +936,8 @@ pub fn generate_bindings(
     }
 }
 
-fn printer_init(allocator: std.mem.Allocator, writer: *std.Io.Writer) SourceCodePrinter {
-    return SourceCodePrinter.init(allocator, writer, .{
+fn printer_init(allocator: std.mem.Allocator, writer: *std.Io.Writer) Printer {
+    return Printer.init(allocator, writer, .{
         .indent_width = 4,
         .indent_char = ' ',
         .comment_marker = "//",

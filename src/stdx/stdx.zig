@@ -59,7 +59,7 @@ const net = @import("./net.zig");
 pub const IPAddress = net.IPAddress;
 pub const SocketAddress = net.SocketAddress;
 
-pub const SourceCodePrinter = @import("source_code_printer.zig").SourceCodePrinter;
+pub const source_code_generator = @import("source_code_printer.zig");
 
 // Import these as `const GiB = stdx.GiB;`
 pub const KiB = 1 << 10;

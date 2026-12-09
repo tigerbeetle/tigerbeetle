@@ -3,6 +3,8 @@ pub const Arena = @import("conformance/arena.zig").Arena;
 pub const ast = @import("conformance/ast.zig");
 const parser = @import("conformance/parser.zig");
 
+const Printer = stdx.source_code_generator.Printer;
+
 // In the generated test files, suites appear in the order defined here. We
 // are trying to structure this like a walkthrough for readers of the
 // conformance test suite. The second tuple item is used in the generated test
@@ -42,9 +44,9 @@ pub const sources: []const Source = sources: {
 
 pub const parse = parser.parse;
 
-// We're keeping this as a freestanding function so stdx.SourceCodePrinter doesn't
+// We're keeping this as a freestanding function so the source code printer doesn't
 // need to depend on ast.Case.
-pub fn write_not_applicable(printer: *stdx.SourceCodePrinter, case: ast.Case) !void {
+pub fn write_not_applicable(printer: *Printer, case: ast.Case) !void {
     try printer.print_indented("{s} N/A: \"{s}\"", .{
         printer.options.comment_marker, case.description,
     });

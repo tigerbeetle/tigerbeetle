@@ -4,7 +4,8 @@ const assert = std.debug.assert;
 const vsr = @import("vsr");
 const exports = vsr.tb_client.exports;
 const stdx = vsr.stdx;
-const SourceCodePrinter = stdx.SourceCodePrinter;
+const to_case = stdx.source_code_generator.to_case;
+const Printer = stdx.source_code_generator.Printer;
 
 const TypeMapping = struct {
     source: type,
@@ -140,7 +141,7 @@ fn resolve_rust_backing_integer(comptime integer_type: type) []const u8 {
 }
 
 fn emit_bitflags(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime type_info: std.builtin.Type.Struct,
     comptime rust_name: []const u8,
     comptime skip_fields: []const []const u8,
@@ -171,7 +172,7 @@ fn emit_bitflags(
             if (skip) continue;
 
             assert(field.type == bool);
-            const field_name = SourceCodePrinter.to_case(field.name, .pascal_case);
+            const field_name = to_case(field.name, .{ .pascal_case = .{} });
             try printer.print_indented("pub const {s}: {s} = {s}(1 << {});", .{
                 field_name,
                 rust_name,
@@ -199,7 +200,7 @@ fn emit_bitflags(
 }
 
 fn emit_enum_direct(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime Type: type,
     comptime type_info: std.builtin.Type.Enum,
     comptime rust_name: []const u8,
@@ -216,7 +217,7 @@ fn emit_enum_direct(
     printer.indent();
     inline for (type_info.fields) |field| {
         if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
-        const field_name = SourceCodePrinter.to_case(field.name, .pascal_case);
+        const field_name = to_case(field.name, .{ .pascal_case = .{} });
         const int_value = @intFromEnum(@field(Type, field.name));
         const int_fmt = if (int_value == std.math.maxInt(@TypeOf(int_value))) "0x{X}" else "{}";
         try printer.print_indented("{s} = " ++ int_fmt ++ ",", .{ field_name, int_value });
@@ -237,7 +238,7 @@ fn emit_enum_direct(
         printer.indent();
         inline for (type_info.fields) |field| {
             if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
-            const field_name = SourceCodePrinter.to_case(field.name, .pascal_case);
+            const field_name = to_case(field.name, .{ .pascal_case = .{} });
             const int_value = @intFromEnum(@field(Type, field.name));
             const int_fmt = if (int_value == std.math.maxInt(@TypeOf(int_value))) "0x{X}" else "{}";
             try printer.print_indented(int_fmt ++ " => {s}::{s},", .{
@@ -278,7 +279,7 @@ fn emit_enum_direct(
         , .{ .enum_name = rust_name });
         inline for (type_info.fields) |field| {
             if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
-            const field_name = SourceCodePrinter.to_case(field.name, .pascal_case);
+            const field_name = to_case(field.name, .{ .pascal_case = .{} });
             try printer.print(
                 "             Self::{[field_name]s} => f.write_str(\"{[field_name]s}\"),\n",
                 .{ .field_name = field_name },
@@ -295,7 +296,7 @@ fn emit_enum_direct(
 }
 
 fn emit_enum_manual(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime Type: type,
     comptime type_info: std.builtin.Type.Enum,
     comptime rust_name: []const u8,
@@ -310,7 +311,7 @@ fn emit_enum_manual(
     inline for (type_info.fields) |field| {
         if (comptime std.mem.startsWith(u8, field.name, "deprecated_")) continue;
 
-        const field_name = SourceCodePrinter.to_case(field.name, .upper_case);
+        const field_name = to_case(field.name, .upper_case);
         const int_value = @intFromEnum(@field(Type, field.name));
         try printer.print_indented("pub const {s}_{s}_{s}: {s} = {s};", .{
             rust_name,
@@ -328,7 +329,7 @@ fn emit_enum_manual(
 }
 
 fn emit_struct(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime type_info: std.builtin.Type.Struct,
     comptime rust_name: []const u8,
     options: struct {
@@ -375,7 +376,7 @@ fn emit_struct(
 }
 
 fn emit_operations(
-    printer: *SourceCodePrinter,
+    printer: *Printer,
     comptime Operation: type,
     comptime type_info: std.builtin.Type.Enum,
     comptime rust_name: []const u8,
@@ -405,7 +406,7 @@ fn emit_operations(
         if (skip) continue;
 
         const op_enum = @field(Operation, field.name);
-        const op_name = SourceCodePrinter.to_case(field.name, .pascal_case);
+        const op_name = to_case(field.name, .{ .pascal_case = .{} });
 
         try printer.print_indented("pub(crate) struct {s};", .{op_name});
         try printer.print(
@@ -444,7 +445,7 @@ pub fn main(init: std.process.Init) !void {
     const allocator = arena.allocator();
 
     var buffer: std.Io.Writer.Allocating = .init(allocator);
-    var printer = SourceCodePrinter.init(allocator, &buffer.writer, .{
+    var printer = Printer.init(allocator, &buffer.writer, .{
         .indent_width = 4,
         .indent_char = ' ',
         .comment_marker = "//",
