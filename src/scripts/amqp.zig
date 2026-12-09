@@ -88,7 +88,7 @@ fn run_protocol_test(
     context.queue_declare(.{
         .queue = testing_queue, // Creating the queue.
         .passive = false,
-        .durable = false,
+        .durable = true,
         .exclusive = false,
         .auto_delete = true,
         .arguments = .{},
