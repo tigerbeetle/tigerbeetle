@@ -1014,24 +1014,45 @@ pub const Client = struct {
     }
 
     pub fn tick(self: *Client) void {
-        const duration_ticks: u64 = switch (self.awaiter) {
-            .none, .send_and_forget => return,
-            .send_and_await_reply => |*awaiter| ticks: {
-                if (awaiter.state == .sending) return;
-                assert(awaiter.state == .awaiting);
-                awaiter.state.awaiting.duration_ticks += 1;
-                break :ticks awaiter.state.awaiting.duration_ticks;
+        const reply_ticks: u64 = switch (self.awaiter) {
+            .none, .send_and_forget => 0, // No reply is expected.
+            .send_and_await_reply => |*action| switch (action.state) {
+                .sending => 0, // Sending timeouts are handled by the TCP connection.
+                .awaiting => |*awaiter| ticks: {
+                    awaiter.duration_ticks += 1;
+                    break :ticks awaiter.duration_ticks;
+                },
             },
             inline .await_content_header, .await_body => |*awaiter| ticks: {
                 awaiter.duration_ticks += 1;
                 break :ticks awaiter.duration_ticks;
             },
         };
-        assert(self.action != .none);
-        if (duration_ticks > self.reply_timeout_ticks) {
+        if (reply_ticks > self.reply_timeout_ticks) {
+            assert(reply_ticks > 0);
+            assert(self.action != .none);
             fatal(
                 "Operation {s} timed out. No reply received from the AMQP server.",
                 .{@tagName(self.action)},
+            );
+        }
+
+        // Publishes are asynchronous: we can send other messages without
+        // waiting for confirmations, but we still need to time out if they
+        // remain pending for too long.
+        const ack_ticks: u64 = switch (self.publish_confirms.state) {
+            .idle => 0,
+            .waiting => |*awaiter| ticks: {
+                awaiter.duration_ticks += 1;
+                break :ticks awaiter.duration_ticks;
+            },
+        };
+        if (ack_ticks > self.reply_timeout_ticks) {
+            assert(ack_ticks > 0);
+            assert(self.publish_confirms.state != .idle);
+            fatal(
+                "Operation publish timed out. No confirmation received from the AMQP server.",
+                .{},
             );
         }
     }
@@ -1204,6 +1225,7 @@ const Confirms = struct {
         waiting: struct {
             count: u32,
             sequence_initial: u64,
+            duration_ticks: u64,
         },
     },
 
@@ -1234,6 +1256,7 @@ const Confirms = struct {
         self.state = .{ .waiting = .{
             .count = count,
             .sequence_initial = sequence,
+            .duration_ticks = 0,
         } };
     }
 
@@ -1291,6 +1314,10 @@ const Confirms = struct {
             } };
             return true;
         }
+
+        // Reset the timeout when receiving a confirmation.
+        maybe(self.state.waiting.duration_ticks > 0);
+        self.state.waiting.duration_ticks = 0;
         return false;
     }
 };
