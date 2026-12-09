@@ -59,7 +59,7 @@ const net = @import("./net.zig");
 pub const IPAddress = net.IPAddress;
 pub const SocketAddress = net.SocketAddress;
 
-pub const source_code_generator = @import("source_code_printer.zig");
+pub const source_code_generator = @import("source_code_generator.zig");
 
 // Import these as `const GiB = stdx.GiB;`
 pub const KiB = 1 << 10;
@@ -1242,7 +1242,7 @@ comptime {
     _ = @import("ring_buffer.zig");
     _ = @import("shell.zig");
     _ = @import("sort_test.zig");
-    _ = @import("source_code_printer.zig");
+    _ = @import("source_code_generator.zig");
     _ = @import("stack.zig");
     _ = @import("stdx.zig");
     _ = @import("testing/fuzz.zig");
