@@ -1805,7 +1805,7 @@ fn build_static_library(
 } {
     const object = b.addObject(.{ .name = name, .root_module = root_module });
     object.root_module.link_libc = true;
-    object.pie = true;
+    object.root_module.pic = true;
 
     // We can't seem to put compiler_rt into an object (`-fcompiler-rt` with build-obj fails),
     // so build it as its own object like Zig does internally. Maybe related:
@@ -2465,7 +2465,7 @@ fn build_c_client(
             .root_module = root_module,
         });
         static_lib.bundle_compiler_rt = true;
-        static_lib.pie = true;
+        static_lib.root_module.pic = true;
 
         for ([_]*std.Build.Step.Compile{ shared_lib, static_lib }) |lib| {
             lib.root_module.link_libc = true;
