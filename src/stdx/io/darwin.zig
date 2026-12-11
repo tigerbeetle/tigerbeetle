@@ -1248,46 +1248,6 @@ pub const IO = struct {
         return common.crypto_random_int(IO, T, io);
     }
 
-    pub fn futex_wait(value: *const std.atomic.Value(u32), expect: u32) void {
-        const flags: std.c.UL = .{
-            .op = .COMPARE_AND_WAIT,
-            .NO_ERRNO = true,
-        };
-        const result = std.c.__ulock_wait(flags, @ptrCast(value), expect, 0);
-
-        switch (std.c.errno(result)) {
-            .SUCCESS => {},
-            // Wait was interrupted by the OS or other spurious signalling.
-            .INTR => {},
-            // Address of the futex was paged out. This is unlikely, but possible in theory, and
-            // pthread/libdispatch on darwin bother to handle it. In this case we'll return
-            // without waiting, but the caller should retry anyway.
-            .FAULT => {},
-            .TIMEDOUT => unreachable, // Timeout is hardcoded to 0 above.
-            else => unreachable,
-        }
-    }
-
-    pub fn futex_wake(value: *const std.atomic.Value(u32), waiters_max: u16) void {
-        const flags: std.c.UL = .{
-            .op = .COMPARE_AND_WAIT,
-            .NO_ERRNO = true,
-            .WAKE_ALL = waiters_max > 1,
-        };
-
-        const result = std.c.__ulock_wake(flags, @ptrCast(value), 0);
-
-        switch (std.c.errno(result)) {
-            .SUCCESS => {},
-            .INTR => {}, // spurious wake()
-            .NOENT => {}, // nothing was woken up
-            .ALREADY => unreachable, // only for UL.Op.WAKE_THREAD
-            // __ulock_wake doesn't generate EFAULT according to darwin pthread_cond_t
-            .FAULT => unreachable,
-            else => unreachable,
-        }
-    }
-
     pub fn sleep(duration: stdx.Duration) void {
         assert(duration.ns > 0);
         const seconds = @divFloor(duration.ns, std.time.ns_per_s);
