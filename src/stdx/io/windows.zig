@@ -1562,30 +1562,6 @@ pub const IO = struct {
         return common.crypto_random_int(IO, T, io);
     }
 
-    pub fn futex_wait(value: *const std.atomic.Value(u32), expect: u32) void {
-        const return_code = os.windows.ntdll.RtlWaitOnAddress(
-            value,
-            &expect,
-            @sizeOf(@TypeOf(expect)),
-            null,
-        );
-
-        switch (return_code) {
-            .SUCCESS => {},
-            .TIMEOUT => unreachable,
-            else => unreachable,
-        }
-    }
-
-    pub fn futex_wake(value: *const std.atomic.Value(u32), waiters_max: u16) void {
-        assert(waiters_max != 0);
-
-        switch (waiters_max) {
-            1 => os.windows.ntdll.RtlWakeAddressSingle(@ptrCast(value)),
-            else => os.windows.ntdll.RtlWakeAddressAll(@ptrCast(value)),
-        }
-    }
-
     pub fn sleep(duration: stdx.Duration) void {
         assert(duration.ns > 0);
         const milliseconds = @divFloor(duration.ns, std.time.ns_per_ms);

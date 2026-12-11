@@ -1896,42 +1896,6 @@ pub const IO = struct {
         return common.crypto_random_int(IO, T, io);
     }
 
-    pub fn futex_wait(
-        value: *const std.atomic.Value(u32),
-        expect: u32,
-    ) void {
-        const return_code = linux.futex_3arg(
-            &value.raw,
-            .{ .cmd = .WAIT, .private = true },
-            expect,
-        );
-
-        switch (linux.E.init(return_code)) {
-            .SUCCESS => {}, // notified by `wake()`
-            .INTR => {}, // spurious wakeup
-            .AGAIN => {}, // ptr.* != expect
-            .INVAL => {},
-            .TIMEDOUT => unreachable, // we don't provide a timeout value.
-            .FAULT => unreachable, // ptr was invalid
-            else => unreachable,
-        }
-    }
-
-    pub fn futex_wake(value: *const std.atomic.Value(u32), waiters_max: u16) void {
-        const return_code = linux.futex_3arg(
-            &value.raw,
-            .{ .cmd = .WAKE, .private = true },
-            waiters_max,
-        );
-
-        switch (std.os.linux.errno(return_code)) {
-            .SUCCESS => {}, // successful wake up
-            .INVAL => {}, // invalid futex_wait() on ptr done elsewhere
-            .FAULT => {}, // pointer became invalid while doing the wake
-            else => unreachable,
-        }
-    }
-
     pub fn sleep(duration: stdx.Duration) void {
         assert(duration.ns > 0);
         const seconds = @divFloor(duration.ns, std.time.ns_per_s);
