@@ -1415,7 +1415,7 @@ pub fn ReplicaType(
                 .repair_sync_timeout = Timeout{
                     .name = "repair_sync_timeout",
                     .id = replica_index,
-                    .after = 5_000 / constants.tick_ms,
+                    .after = 1_000 / constants.tick_ms,
                 },
                 .grid_repair_timeout = Timeout{
                     .name = "grid_repair_timeout",
