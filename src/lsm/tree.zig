@@ -196,7 +196,7 @@ pub fn TreeType(comptime TreeTable: type, comptime Storage: type) type {
             tree.active_scope = null;
         }
 
-        pub fn put(tree: *Tree, value: *const Value) void {
+        pub inline fn put(tree: *Tree, value: *const Value) void {
             tree.table_mutable.put(value);
         }
 

@@ -573,7 +573,7 @@ pub fn TableMemoryType(comptime Table: type) type {
 
         // Appends a `value`. If it is strictly greater than the previous key,
         // expand the last run by 1; otherwise the suffix will be sorted later.
-        pub fn put(table: *TableMemory, value: *const Value) void {
+        pub inline fn put(table: *TableMemory, value: *const Value) void {
             assert(table.mutability == .mutable);
             assert(table.count() < table.values.len);
 

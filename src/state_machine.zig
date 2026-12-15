@@ -4472,7 +4472,7 @@ pub fn StateMachineType(comptime Storage: type) type {
             };
         }
 
-        fn get_account(self: *const StateMachine, id: u128) ?Account {
+        inline fn get_account(self: *const StateMachine, id: u128) ?Account {
             return switch (self.forest.grooves.accounts.get(id)) {
                 .found_object => |object| object,
                 .not_found => null,
