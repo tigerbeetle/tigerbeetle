@@ -375,6 +375,9 @@ pub const IO = struct {
                         &mem.toBytes(@as(c_int, 1)),
                     ) catch |err| return switch (err) {
                         error.TimeoutTooBig => unreachable,
+                        // On Darwin, `setsockopt` is not allowed after shutdown.
+                        // See the non-posix option `SONPX_SETOPTSHUT` for more details.
+                        error.InvalidArgument => error.ConnectionAborted,
                         error.PermissionDenied => error.NetworkSubsystemFailed,
                         error.AlreadyConnected => error.NetworkSubsystemFailed,
                         error.InvalidProtocolOption => error.ProtocolFailure,

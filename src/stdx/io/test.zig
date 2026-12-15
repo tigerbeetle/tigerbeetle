@@ -288,6 +288,163 @@ test "accept/connect/send/receive" {
     try T.run_test(.@"::1");
 }
 
+test "accept: connection reset by peer" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    try struct {
+        io: *IO,
+        completion: IO.Completion = undefined,
+        state: enum {
+            idle,
+            connected,
+            accepted,
+            failed_on_accept,
+            failed_on_recv,
+        } = .idle,
+
+        const Context = @This();
+
+        fn run() !void {
+            var io: IO = try IO.init(32, 0, null);
+            defer io.deinit();
+
+            // It's possible that the OS accepts the socket before we close the client,
+            // so we repeat the test to rule out false negatives.
+            var failed_on_accept_count: u32 = 0;
+            var failed_on_recv_count: u32 = 0;
+
+            for (0..100) |_| {
+                var context: Context = .{ .io = &io };
+                try context.run_test();
+                switch (context.state) {
+                    .idle, .connected, .accepted => unreachable,
+                    .failed_on_accept => failed_on_accept_count += 1,
+                    .failed_on_recv => failed_on_recv_count += 1,
+                }
+            }
+            assert(failed_on_accept_count + failed_on_recv_count == 100);
+            if (builtin.target.os.tag == .linux) {
+                // On Linux, `IO.accept()` never fails in this scenario,
+                // the error is reported by `recv()`.
+                assert(failed_on_accept_count == 0);
+                assert(failed_on_recv_count == 100);
+            }
+            if (builtin.target.os.tag == .macos) {
+                assert(failed_on_accept_count > 0);
+                maybe(failed_on_recv_count == 0);
+            }
+        }
+
+        fn run_test(context: *Context) !void {
+            assert(context.state == .idle);
+
+            const address: stdx.SocketAddress = .{ .ip = .@"127.0.0.1", .port = 0 };
+
+            const server = try context.io.open_socket_tcp(address.ip.family(), tcp_options);
+            defer context.io.close_socket(server);
+
+            const accept_address = try context.io.listen(server, address, .{ .backlog = 1 });
+            const client = try context.io.open_socket_tcp(address.ip.family(), tcp_options);
+
+            // Set up the client socket with zero linger,
+            // so that `close()` immediately resets the connection.
+            try posix.setsockopt(client, posix.SOL.SOCKET, posix.SO.LINGER, &std.mem.toBytes(
+                std.posix.linger{
+                    .onoff = 1,
+                    .linger = 0,
+                },
+            ));
+
+            context.io.connect(
+                *Context,
+                context,
+                connect_callback,
+                &context.completion,
+                client,
+                accept_address,
+            );
+            while (context.state == .idle) {
+                try context.io.run();
+            }
+            assert(context.state == .connected);
+
+            // Close the connection.
+            context.io.close_socket(client);
+
+            context.io.accept(*Context, context, accept_callback, &context.completion, server);
+            while (context.state == .connected) {
+                try context.io.run();
+            }
+
+            switch (context.state) {
+                .idle, .connected => unreachable,
+                .accepted => {
+                    var dummy_buffer: [0]u8 = undefined;
+                    context.io.recv(
+                        *Context,
+                        context,
+                        recv_callback,
+                        &context.completion,
+                        server,
+                        &dummy_buffer,
+                    );
+                    while (context.state == .accepted) {
+                        try context.io.run();
+                    }
+                },
+                .failed_on_accept => {},
+                .failed_on_recv => {},
+            }
+            assert(context.state == .failed_on_accept or context.state == .failed_on_recv);
+        }
+
+        fn connect_callback(
+            context: *Context,
+            completion: *IO.Completion,
+            result: IO.ConnectError!void,
+        ) void {
+            assert(context.state == .idle);
+            assert(completion == &context.completion);
+
+            _ = result catch @panic("connect error");
+            context.state = .connected;
+        }
+
+        fn accept_callback(
+            context: *Context,
+            completion: *IO.Completion,
+            result: IO.AcceptError!posix.socket_t,
+        ) void {
+            assert(context.state == .connected);
+            assert(completion == &context.completion);
+
+            if (result) |fd| {
+                context.io.close_socket(fd);
+                context.state = .accepted;
+            } else |err| switch (err) {
+                error.ConnectionAborted => context.state = .failed_on_accept,
+                else => unreachable,
+            }
+        }
+
+        fn recv_callback(
+            context: *Context,
+            completion: *IO.Completion,
+            result: IO.RecvError!usize,
+        ) void {
+            assert(context.state == .accepted);
+            assert(completion == &context.completion);
+
+            if (result) |size| {
+                assert(size == 0);
+                unreachable;
+            } else |err| switch (err) {
+                error.SocketNotConnected => context.state = .failed_on_recv,
+                else => unreachable,
+            }
+        }
+    }.run();
+}
+
 test "timeout" {
     try struct {
         io: IO,
