@@ -872,6 +872,7 @@ pub const GetSockOptError = error{
 
 pub const SetSockOptError = error{
     AlreadyConnected,
+    InvalidArgument,
     InvalidProtocolOption,
     TimeoutTooBig,
     SystemResources,
@@ -907,7 +908,9 @@ pub fn setsockopt(fd: socket_t, level: i32, optname: u32, opt: []const u8) SetSo
             .SUCCESS => {},
             .BADF => unreachable, // always a race condition
             .NOTSOCK => unreachable, // always a race condition
-            .INVAL => unreachable,
+            // The arguments are validated by this wrapper, so
+            // EINVAL is most likely due to an invalid socket state.
+            .INVAL => return error.InvalidArgument,
             .FAULT => unreachable,
             .DOM => return error.TimeoutTooBig,
             .ISCONN => return error.AlreadyConnected,
