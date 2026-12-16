@@ -183,21 +183,33 @@ pub fn TournamentTreeType(comptime Key: type, contestants_max: comptime_int) typ
         /// explicit sentinel checks are needed. In descending mode, maxInt would
         /// incorrectly "win" on `>`, so explicit sentinel checks are required.
         inline fn beats(a_key: Key, a_id: u32, b_key: Key, b_id: u32, direction: Direction) bool {
-            const id_lt: u1 = @intFromBool(a_id < b_id);
-            const keys_eq: u1 = @intFromBool(a_key == b_key);
-            const eq_and_id_wins: u1 = keys_eq & id_lt;
-
             if (direction == .ascending) {
-                const key_lt: u1 = @intFromBool(a_key < b_key);
-                return (key_lt | eq_and_id_wins) == 1;
+                return pack(a_key, a_id) < pack(b_key, b_id);
             } else {
-                const key_gt: u1 = @intFromBool(a_key > b_key);
                 const b_is_sentinel: u1 = @intFromBool(b_id == Node.id_sentinel);
                 const a_is_sentinel: u1 = @intFromBool(a_id == Node.id_sentinel);
-                const key_wins: u1 = key_gt | eq_and_id_wins;
+                const key_wins: u1 = @intFromBool(pack(a_key, ~a_id) > pack(b_key, ~b_id));
                 return (b_is_sentinel | ((1 - a_is_sentinel) & key_wins)) == 1;
             }
         }
+
+        /// Packs (key, id) into a single wide unsigned integer so the lexicographical comparison
+        /// `(a_key < b_key) or (a_key == b_key and a_id < b_id)` compiles to one multi-word
+        /// comparison chain feeding `branchless_select` directly, with no separate equality pass.
+        ///
+        /// Word-aligns `key` and `id` (no runtime shifts) with zero padding at the bottom so LLVM
+        /// drops the unused words from the comparison.
+        const pack = struct {
+            const id_bits = if (@bitSizeOf(Key) >= 64) 64 else 32;
+            const wide_bits = std.math.ceilPowerOfTwoAssert(u16, @bitSizeOf(Key) + id_bits);
+            const WideKey = std.meta.Int(.unsigned, wide_bits);
+            const key_shift = wide_bits - @bitSizeOf(Key);
+            const id_shift = key_shift - id_bits;
+
+            inline fn pack(key: Key, id: u32) WideKey {
+                return (@as(WideKey, key) << key_shift) | (@as(WideKey, id) << id_shift);
+            }
+        }.pack;
     };
 }
 
