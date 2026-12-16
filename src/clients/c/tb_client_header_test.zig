@@ -1,7 +1,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-const exports = @import("tb_client.zig").exports;
+const exports = @import("vsr").tb_client.exports;
 const c = @cImport(@cInclude("tb_client.h"));
 const stdx = @import("stdx");
 const to_case = stdx.source_code_generator.to_case;
