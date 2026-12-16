@@ -1230,7 +1230,7 @@ fn build_test_integration(
         .filters = b.args orelse &.{},
     });
     integration_tests.root_module.addImport("stdx", options.stdx_module);
-    integration_tests.root_module.addOptions("vsr_options", options.vsr_options_test);
+    integration_tests.root_module.addImport("vsr", options.vsr_module_test);
     integration_tests.root_module.addOptions("test_options", integration_tests_options);
     integration_tests.root_module.addOptions("vortex_options", options.vortex_options);
     integration_tests.root_module.addIncludePath(options.tb_client_header.dirname());
