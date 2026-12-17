@@ -113,10 +113,11 @@ _asset scale_. For example, representing USD in cents uses an asset scale of `2`
 The other direction works as well. If the smallest useful unit of an asset is `10, 000, 000` units,
 then it can be scaled down to the integer `1` using an asset scale of `-7`.
 
-### WARNING: Asset Scales Cannot Be Easily Changed
+### Asset Scales Cannot Be Easily Changed
 
-When setting your asset scales, we recommend thinking about whether your application may _ever_
-require a larger asset scale. If so, we would recommend using that larger scale from the start.
+> [!WARNING]
+> When setting your asset scales, we recommend thinking about whether your application may _ever_
+> require a larger asset scale. If so, we would recommend using that larger scale from the start.
 
 For example, it might seem natural to use an asset scale of 2 for many currencies. However, it may
 be wise to use a higher scale in case you ever need to represent smaller fractions of that asset.
