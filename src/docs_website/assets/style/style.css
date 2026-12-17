@@ -22,6 +22,7 @@
   --orange-10: #EF5F00;
   --yellow-10: #F1A600;
   --sky-10: #32C6F6;
+  --purple-10: #6E56CF;
   --amber-2: #FEFBE9;
   --amber-6: #F3D673;
   --amber-12: #4F3422;
@@ -69,6 +70,7 @@
     --orange-10: #FF801F;
     --yellow-10: #FFEF5C;
     --sky-10: #A8EEFF;
+    --purple-10: #A78BFA;
     --amber-2: #1D180F;
     --amber-6: #5C3D05;
     --amber-12: #FFE7B3;
@@ -901,24 +903,59 @@ article {
     }
 
     blockquote,
-    .important {
-      font-style: italic;
+    .important, .warning, .note, .tip, .caution {
       padding: 0 0 0 24px;
       position: relative;
     }
 
+    blockquote {
+      font-style: italic;
+    }
+
     blockquote::before,
-    .important::before {
-      background-color: var(--primary-10);
+    .important::before, .warning::before, .note::before,
+    .tip::before, .caution::before {
+      background-color: var(--bar, var(--gray-9));
       border-radius: 2px;
       content: "";
-      display: block;
       height: 100%;
       left: 0;
       position: absolute;
       top: 0;
       width: 4px;
     }
+
+    .important { --bar: var(--primary-10); }
+    .warning   { --bar: var(--orange-10); }
+    .note      { --bar: var(--purple-10); }
+    .tip       { --bar: var(--green-10); }
+    .caution   { --bar: var(--red-10); }
+
+    :is(.important, .warning, .note, .tip, .caution) > .title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+
+      p {
+        color: var(--gray-12);
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      &::before {
+        content: "";
+        width: 16px;
+        height: 16px;
+        flex: none;
+        background-color: var(--bar);
+        mask: var(--icon) center / contain no-repeat;
+      }
+    }
+
+    .important, .note { --icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm0 3.2a1 1 0 1 1 0 2 1 1 0 0 1 0-2ZM7.2 7.5h1.6V12H7.2Z"/></svg>'); }
+    .warning, .caution { --icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8.9 1.6a1 1 0 0 0-1.8 0L.6 13.3A1 1 0 0 0 1.5 15h13a1 1 0 0 0 .9-1.7ZM7.2 5.5h1.6v4.6H7.2Zm.8 5.8a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"/></svg>'); }
+    .tip { --icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1a5 5 0 0 0-3 9c.6.5 1 1 1 1.7V12h4v-.3c0-.7.4-1.2 1-1.7a5 5 0 0 0-3-9ZM6 13.2h4V14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1Z"/></svg>'); }
 
     img {
       max-width: 100%;
