@@ -19,6 +19,7 @@
     "src/index.ts",
     "src/test.ts",
     "src/conformance_test.ts",
-    "src/benchmark.ts"
+    "src/benchmark.ts",
+    "src/test_worker.ts"
   ]
 }
