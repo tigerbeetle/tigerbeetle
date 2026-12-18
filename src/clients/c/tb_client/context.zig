@@ -308,10 +308,29 @@ pub fn ContextType(
                 log.err("init: failed to initialize IO: {s}", .{
                     @errorName(err),
                 });
-                return switch (err) {
-                    error.ProcessFdQuotaExceeded => error.SystemResources,
+                const IOInitError = @TypeOf(err) || error{
+                    ProcessFdQuotaExceeded,
+                    SystemFdQuotaExceeded,
+                    SystemResources,
+                    PermissionDenied,
+                    SystemOutdated,
+                    SystemNotAvailable,
+                    VersionNotSupported,
+                    BlockingOperationInProgress,
+                    Unexpected,
+                };
+                return switch (@as(IOInitError, err)) {
+                    error.ProcessFdQuotaExceeded,
+                    error.SystemFdQuotaExceeded,
+                    error.SystemResources,
+                    => error.SystemResources,
+                    error.PermissionDenied,
+                    error.SystemOutdated,
+                    error.SystemNotAvailable,
+                    error.VersionNotSupported,
+                    error.BlockingOperationInProgress,
+                    => error.NetworkSubsystemFailed,
                     error.Unexpected => error.Unexpected,
-                    else => unreachable,
                 };
             };
             errdefer context.io.deinit();
