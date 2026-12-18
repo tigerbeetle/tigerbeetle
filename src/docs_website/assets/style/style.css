@@ -915,7 +915,7 @@ article {
     blockquote::before,
     .important::before, .warning::before, .note::before,
     .tip::before, .caution::before {
-      background-color: var(--bar, var(--gray-9));
+      background-color: var(--bar, var(--gray-8));
       border-radius: 2px;
       content: "";
       height: 100%;
@@ -925,9 +925,9 @@ article {
       width: 4px;
     }
 
-    .important { --bar: var(--primary-10); }
+    .important { --bar: var(--purple-10); }
     .warning   { --bar: var(--orange-10); }
-    .note      { --bar: var(--purple-10); }
+    .note      { --bar: var(--primary-10); }
     .tip       { --bar: var(--green-10); }
     .caution   { --bar: var(--red-10); }
 
