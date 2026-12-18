@@ -3,6 +3,52 @@
 Subscribe to the [announcements issue #2231](https://github.com/tigerbeetle/tigerbeetle/issues/2231)
 to receive notifications about breaking changes and critical issues!
 
+## TigerBeetle 0.18.2
+
+Released: 2026-12-18
+
+### Safety And Performance
+
+- [747a0aa](https://github.com/tigerbeetle/tigerbeetle/commit/747a0aa301d59f93bf993d1e855b9029af4b8b49)
+
+  Inline the hot LSM code path to eliminate stack copies and allocations, improving benchmark
+  performance by 6.6% at a code size cost of just 8 KB (+0.23%).
+
+- [7837010](https://github.com/tigerbeetle/tigerbeetle/commit/7837010de8437bff16dd43953853d638625960f1)
+
+  Reduce `repair_sync_timeout` to 1 second to speed up replica catch-up.
+
+- [50ff094](https://github.com/tigerbeetle/tigerbeetle/commit/50ff0945475e001ff92e3c2054a71433dfc1d05d)
+
+  On macOS, fix unhandled `EINVAL` errors from `setsockopt`.
+
+### Features
+
+- [700761b](https://github.com/tigerbeetle/tigerbeetle/commit/700761beba6448ca0685f5ab112a6edc95696a83)
+
+  Compile our client library with position-independent code (PIC) so it can be linked
+  into shared libraries.
+
+- [89ba76d](https://github.com/tigerbeetle/tigerbeetle/commit/89ba76d66d5de2bdf9085adb70f838505fdbeaa4)
+
+  Improve docs and make them easier to grep.
+
+### Internals
+
+- [d5d023a](https://github.com/tigerbeetle/tigerbeetle/commit/d5d023ae2604145ce32c869dcae6915f3bbe32ec),
+  [f4786ec](https://github.com/tigerbeetle/tigerbeetle/commit/f4786ec3e1cc95db7f5ddb2524c86aa4cc2bb5b6)
+
+  Remove unused code and de-duplicate unit tests.
+
+- [3f5893b](https://github.com/tigerbeetle/tigerbeetle/commit/3f5893b29b533be7265519f1b17de756736c8a05),
+  [ea05db2](https://github.com/tigerbeetle/tigerbeetle/commit/ea05db25627606ea74a9c94062753c9e61cb3d59)
+
+  Improve our CI.
+
+### TigerTracks 🎧
+
+- [Higher](https://youtu.be/wbxblKFtGCg)
+
 ## TigerBeetle 0.18.1
 
 Released: 2026-12-07
