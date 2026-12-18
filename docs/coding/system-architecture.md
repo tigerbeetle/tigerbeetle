@@ -52,9 +52,10 @@ may be hard-coded into your application logic or stored in a general purpose (OL
 cached by your application. (These mappings should be immutable and append-only, so there is no
 concern about cache invalidation.)
 
-⚠️ Importantly, **initiating a transfer should not require fetching metadata from the general
-purpose database**. If it does, that database will become the bottleneck and will negate the
-performance gains from using TigerBeetle.
+> [!WARNING]
+> Importantly, **initiating a transfer should not require fetching metadata from the general
+> purpose database**. If it does, that database will become the bottleneck and will negate the
+> performance gains from using TigerBeetle.
 
 Specifically, the types of information that fit into this category include:
 
