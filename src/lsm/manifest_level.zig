@@ -574,12 +574,10 @@ pub fn ManifestLevelType(
         /// is invoked and B is the other level), finds a table in Level A that
         /// overlaps with the least number of tables in Level B.
         ///
-        /// Uses a two-pointer sweep over both levels for O(n_a + n_b) overlap
-        /// counting, then a single binary search to retrieve the full overlap
-        /// range for the chosen table.
+        /// Sweeps both levels in O(n_a + n_b) time, then uses a single binary
+        /// search to retrieve the full overlap range for the chosen table.
         ///
-        /// * Exits early if it finds a table that doesn't overlap with any
-        ///   tables in the second level.
+        /// * Exits early on the first table with zero overlaps.
         /// * Ties are resolved by smaller key and then smaller snapshot.
         pub fn table_with_least_overlap(
             level_a: *const ManifestLevel,
@@ -592,87 +590,70 @@ pub fn ManifestLevelType(
 
             const snapshots = [1]u64{snapshot};
 
-            // Two-pointer sweep to count overlaps in O(n_a + n_b).
-            //
-            // Both levels are sorted. As we advance through A left-to-right,
-            // the B pointers only move forward (monotonic), so total work
-            // across all A-tables is O(n_b) for each pointer.
-            //
-            // For each a_table, we maintain two counts into B:
-            //
-            //   b_lower_count: B-tables with key_max  < a_table.key_min  (left of A)
-            //   b_upper_count: B-tables with key_min <= a_table.key_max  (started before A ends)
-            //
-            //   overlap = b_upper_count - b_lower_count
-            //
-            // Example: 4 B-tables, a_table overlaps B2 and B3:
-            //        Level A:               |= a_table ===|
-            //        Level B:  |=B0=| |=B1=| |==B2==| |==B3==|  |=B4=|
-            //                  ├───────────┤              :
-            //                  b_lower_count = 2          :
-            //                  (B0, B1 end before         :
-            //                   a_table starts)           :
-            //                  ├──────────────────────────┤
-            //                  b_upper_count = 4
-            //                  (B0, B1, B2, B3 start before a_table ends)
-            //                  overlap = 4 - 2 = 2  (B2, B3)
             var a_iterator = level_a.iterator(.visible, &snapshots, .ascending, null);
-
-            var b_lower_iterator = level_b.iterator(.visible, &snapshots, .ascending, null);
-            var b_lower_count: usize = 0;
-            var b_lower: ?*TableInfo = b_lower_iterator.next();
-            var b_upper_iterator = level_b.iterator(.visible, &snapshots, .ascending, null);
-            var b_upper_count: usize = 0;
-            var b_upper: ?*TableInfo = b_upper_iterator.next();
+            var b_iterator = level_b.iterator(.visible, &snapshots, .ascending, null);
 
             const table_a_optimal, const table_a_overlap_count = optimal: {
                 var optimal_table: ?*TableInfo = null;
-                var optimal_overlap: usize = max_overlapping_tables + 1;
+                var optimal_count: usize = max_overlapping_tables + 1;
+
+                // Visible tables within each level are ordered and disjoint.
+                // Sweep A from left to right, counting each B table that intersects
+                // the current A table. Once a B table ends at or before A's maximum
+                // key, it cannot overlap any later A table, so advance past it.
+                //
+                // Example:
+                //   Level A:      |===== A0 =====|    |==== A1 ====|
+                //   Level B:  |== B0 ==|    |===== B1 =====|   |== B2 ==|
+                //
+                // A0 overlaps B0 and B1. Advance past B0, but keep B1 because
+                // it extends beyond A0. For A1, count B1 again, then count B2.
+                //
+                // Each inner iteration either advances B or finishes the current A.
+                var b_table_next = b_iterator.next();
+
                 var iterations: usize = 0;
 
                 while (a_iterator.next()) |a_table| {
                     iterations += 1;
 
-                    while (b_lower != null and b_lower.?.key_max < a_table.key_min) {
-                        b_lower_count += 1; // TODO move this to continuation.
-                        b_lower = b_lower_iterator.next();
+                    var overlap_count: usize = 0;
+                    while (b_table_next) |b_table| : (b_table_next = b_iterator.next()) {
+                        if (b_table.key_min > a_table.key_max) break;
+                        if (b_table.key_max >= a_table.key_min) overlap_count += 1;
+                        // Only advance past tables that cannot overlap a later A.
+                        if (b_table.key_max > a_table.key_max) break;
+                        assert(b_table.key_max <= a_table.key_max);
                     }
-                    if (b_lower != null) assert(a_table.key_min <= b_lower.?.key_max);
 
-                    while (b_upper != null and b_upper.?.key_min <= a_table.key_max) {
-                        b_upper_count += 1; // TODO move this to continuation.
-                        b_upper = b_upper_iterator.next();
+                    if (b_table_next) |b_table| {
+                        // All remaining B tables extend beyond the current A table.
+                        assert(a_table.key_max < b_table.key_max);
                     }
-                    if (b_upper != null) assert(a_table.key_max < b_upper.?.key_min);
 
-                    const overlap = b_upper_count - b_lower_count;
-
-                    if (overlap > max_overlapping_tables) continue;
-
-                    // Zero overlap is already optimal.
-                    if (optimal_overlap == 0) break;
-
-                    if (overlap < optimal_overlap) {
+                    if (overlap_count < optimal_count) {
+                        optimal_count = overlap_count;
                         optimal_table = a_table;
-                        optimal_overlap = overlap;
                     }
+
+                    if (optimal_count == 0) break;
                 }
                 assert(iterations > 0);
-                assert(iterations == level_a.table_count_visible or optimal_overlap == 0);
-                assert(optimal_overlap <= max_overlapping_tables);
+                assert(iterations == level_a.table_count_visible or optimal_count == 0);
+                assert(optimal_table != null);
+                assert(optimal_count <= max_overlapping_tables);
 
-                break :optimal .{ optimal_table.?, optimal_overlap };
+                break :optimal .{ optimal_table.?, optimal_count };
             };
 
-            // Retrieve the full OverlapRange for the chosen table.
             const range = level_b.tables_overlapping_with_key_range(
                 table_a_optimal.key_min,
                 table_a_optimal.key_max,
                 snapshot,
                 max_overlapping_tables,
             ).?;
+
             assert(range.tables.count() == table_a_overlap_count);
-            assert(range.tables.count() <= max_overlapping_tables);
 
             return LeastOverlapTable{
                 .table = TableInfoReference{
