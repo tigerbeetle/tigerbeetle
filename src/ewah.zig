@@ -176,6 +176,7 @@ pub fn ewah(comptime Word: type) type {
             trailing_zero_runs_count: usize = 0,
 
             /// Returns the number of bytes written to `target_chunk` by this invocation.
+            /// Trailing bytes in `target_chunk[bytes_written..]` are left untouched.
             pub fn encode_chunk(encoder: *Encoder, target_chunk: []align(@alignOf(Word)) u8) usize {
                 const source_words = encoder.source_words;
                 assert(disjoint_slices(Word, u8, source_words, target_chunk));
@@ -183,7 +184,6 @@ pub fn ewah(comptime Word: type) type {
                 assert(encoder.literal_word_count <= encoder.source_words.len);
 
                 const target_words = mem.bytesAsSlice(Word, target_chunk);
-                @memset(target_words, 0);
 
                 var target_index: usize = 0;
                 var source_index: usize = encoder.source_index;
@@ -213,32 +213,28 @@ pub fn ewah(comptime Word: type) type {
 
                     const uniform_word_count = count: {
                         if (is_literal(word)) break :count 0;
-                        // Measure run length.
                         const uniform_max = @min(
                             source_words.len - source_index,
                             marker_uniform_word_count_max,
                         );
-                        for (source_words[source_index..][0..uniform_max], 0..) |w, i| {
-                            if (w != word) break :count i;
-                        }
-                        break :count uniform_max;
+                        assert(uniform_max >= 1);
+                        // `source_words[source_index]` already equals `word`.
+                        break :count 1 + count_uniform_words(
+                            source_words[source_index + 1 ..][0 .. uniform_max - 1],
+                            word,
+                        );
                     };
                     source_index += uniform_word_count;
                     // For consistent encoding, set the run/uniform bit to 0 when there is no run.
                     const uniform_bit: u1 =
                         if (uniform_word_count == 0) 0 else @intCast(word & 1);
 
-                    const literal_word_count = count: {
-                        // Count sequential literals that immediately follow the run.
-                        const literals_max = @min(
-                            source_words.len - source_index,
-                            marker_literal_word_count_max,
-                        );
-                        for (source_words[source_index..][0..literals_max], 0..) |w, i| {
-                            if (!is_literal(w)) break :count i;
-                        }
-                        break :count literals_max;
-                    };
+                    const literals_max = @min(
+                        source_words.len - source_index,
+                        marker_literal_word_count_max,
+                    );
+                    const literal_word_count =
+                        count_literal_words(source_words[source_index..][0..literals_max]);
 
                     target_words[target_index] = marker_word(.{
                         .uniform_bit = uniform_bit,
@@ -249,14 +245,16 @@ pub fn ewah(comptime Word: type) type {
 
                     const literal_word_count_chunk =
                         @min(literal_word_count, target_words.len - target_index);
-                    stdx.copy_disjoint(
-                        .exact,
-                        Word,
-                        target_words[target_index..][0..literal_word_count_chunk],
-                        source_words[source_index..][0..literal_word_count_chunk],
-                    );
-                    source_index += literal_word_count_chunk;
-                    target_index += literal_word_count_chunk;
+                    if (literal_word_count_chunk > 0) {
+                        stdx.copy_disjoint(
+                            .exact,
+                            Word,
+                            target_words[target_index..][0..literal_word_count_chunk],
+                            source_words[source_index..][0..literal_word_count_chunk],
+                        );
+                        source_index += literal_word_count_chunk;
+                        target_index += literal_word_count_chunk;
+                    }
 
                     encoder.literal_word_count = literal_word_count - literal_word_count_chunk;
 
@@ -268,6 +266,7 @@ pub fn ewah(comptime Word: type) type {
                     }
                 }
                 assert(source_index <= source_words.len);
+                assert(target_index <= target_words.len);
 
                 encoder.source_index = source_index;
                 return target_index * @sizeOf(Word);
@@ -305,6 +304,68 @@ pub fn ewah(comptime Word: type) type {
 
         inline fn is_literal(word: Word) bool {
             return word != 0 and word != ~@as(Word, 0);
+        }
+
+        fn count_uniform_words(words: []const Word, word: Word) usize {
+            assert(!is_literal(word));
+
+            const lanes = comptime std.simd.suggestVectorLength(Word) orelse 1;
+            comptime assert(math.isPowerOfTwo(lanes));
+            comptime assert(@alignOf([lanes]Word) == @alignOf(Word));
+
+            const Mask = std.meta.Int(.unsigned, lanes);
+            const word_splat: @Vector(lanes, Word) = @splat(word);
+            const chunk_count = @divFloor(words.len, lanes);
+            const chunks: []const [lanes]Word =
+                @as([*]const [lanes]Word, @ptrCast(words.ptr))[0..chunk_count];
+
+            for (chunks, 0..) |chunk_words, chunk_index| {
+                const chunk: @Vector(lanes, Word) = chunk_words;
+                const diff: Mask = @bitCast(chunk != word_splat);
+                if (diff != 0) {
+                    const result = chunk_index * lanes + @ctz(diff);
+                    assert(words[result] != word);
+                    return result;
+                }
+            }
+            const tail_start = chunk_count * lanes;
+            assert(tail_start <= words.len);
+            for (words[tail_start..], tail_start..) |w, i| {
+                if (w != word) return i;
+            }
+            return words.len;
+        }
+
+        fn count_literal_words(words: []const Word) usize {
+            const lanes = comptime std.simd.suggestVectorLength(Word) orelse 1;
+            comptime assert(math.isPowerOfTwo(lanes));
+            comptime assert(@alignOf([lanes]Word) == @alignOf(Word));
+
+            const Mask = std.meta.Int(.unsigned, lanes);
+            const zeros: @Vector(lanes, Word) = @splat(0);
+            const ones: @Vector(lanes, Word) = @splat(~@as(Word, 0));
+            const chunk_count = @divFloor(words.len, lanes);
+            const chunks: []const [lanes]Word =
+                @as([*]const [lanes]Word, @ptrCast(words.ptr))[0..chunk_count];
+
+            for (chunks, 0..) |chunk_words, chunk_index| {
+                const chunk: @Vector(lanes, Word) = chunk_words;
+                const is_uniform_vec =
+                    @as(@Vector(lanes, u1), @bitCast(chunk == zeros)) |
+                    @as(@Vector(lanes, u1), @bitCast(chunk == ones));
+                const is_uniform: Mask = @bitCast(is_uniform_vec);
+                if (is_uniform != 0) {
+                    const result = chunk_index * lanes + @ctz(is_uniform);
+                    assert(!is_literal(words[result]));
+                    return result;
+                }
+            }
+            const tail_start = chunk_count * lanes;
+            assert(tail_start <= words.len);
+            for (words[tail_start..], tail_start..) |w, i| {
+                if (!is_literal(w)) return i;
+            }
+            return words.len;
         }
     };
 }
@@ -431,6 +492,7 @@ fn test_decode(comptime Word: type, encoded_expect_words: []const Word) !void {
     );
     defer std.testing.allocator.free(encoded_actual);
 
+    @memset(encoded_actual, 0xAA);
     const encoded_actual_length = codec.encode_all(decoded_expect, encoded_actual);
     try std.testing.expectEqual(encoded_expect.len, encoded_actual_length);
     try std.testing.expectEqualSlices(u8, encoded_expect, encoded_actual[0..encoded_actual_length]);
@@ -441,7 +503,111 @@ fn test_decode(comptime Word: type, encoded_expect_words: []const Word) !void {
     const decoded_actual = try std.testing.allocator.alloc(Word, decoded_expect.len);
     defer std.testing.allocator.free(decoded_actual);
 
-    const decoded_actual_length = codec.decode_all(encoded_actual, decoded_actual);
+    const decoded_actual_length =
+        codec.decode_all(encoded_actual[0..encoded_actual_length], decoded_actual);
     try std.testing.expectEqual(decoded_expect.len, decoded_actual_length);
     try std.testing.expectEqualSlices(Word, decoded_expect, decoded_actual);
+}
+
+test "ewah SIMD scan boundaries" {
+    inline for (.{ u8, u16, u32, u64, usize }) |Word| {
+        const codec = ewah(Word);
+        const all_ones = ~@as(Word, 0);
+        const high_bit = @as(Word, 1) << (@bitSizeOf(Word) - 1);
+        const max_len = 66;
+        var words: [max_len]Word = undefined;
+
+        for (0..max_len + 1) |len| {
+            // Uniform zero runs terminated at every possible lane or tail offset.
+            for ([_]Word{ 1, high_bit, all_ones }) |terminator| {
+                @memset(words[0..len], 0);
+                try std.testing.expectEqual(len, codec.count_uniform_words(words[0..len], 0));
+                for (0..len) |pos| {
+                    words[pos] = terminator;
+                    try std.testing.expectEqual(pos, codec.count_uniform_words(words[0..len], 0));
+                    words[pos] = 0;
+                }
+            }
+
+            // Uniform all-ones runs terminated at every possible lane or tail offset.
+            for ([_]Word{ 0, 1, all_ones ^ 1 }) |terminator| {
+                @memset(words[0..len], all_ones);
+                try std.testing.expectEqual(
+                    len,
+                    codec.count_uniform_words(words[0..len], all_ones),
+                );
+                for (0..len) |pos| {
+                    words[pos] = terminator;
+                    try std.testing.expectEqual(
+                        pos,
+                        codec.count_uniform_words(words[0..len], all_ones),
+                    );
+                    words[pos] = all_ones;
+                }
+            }
+
+            // Literal runs terminated by 0 or all-ones at every possible lane or tail offset.
+            for (0..len) |i| {
+                const candidate: Word = @truncate(i + 1);
+                words[i] = if (candidate == 0 or candidate == all_ones) 1 else candidate;
+            }
+            try std.testing.expectEqual(len, codec.count_literal_words(words[0..len]));
+            for ([_]Word{ 0, all_ones }) |terminator| {
+                for (0..len) |pos| {
+                    const saved = words[pos];
+                    words[pos] = terminator;
+                    try std.testing.expectEqual(pos, codec.count_literal_words(words[0..len]));
+                    words[pos] = saved;
+                }
+            }
+        }
+    }
+}
+
+test "ewah chunked encode ignores poisoned target" {
+    inline for (.{ u8, u16, u32, u64, usize }) |Word| {
+        const codec = ewah(Word);
+        const all_ones = ~@as(Word, 0);
+        var source: [128]Word = undefined;
+        @memset(source[0..37], 0);
+        for (37..74) |i| source[i] = @truncate((i % 200) + 1);
+        @memset(source[74..109], all_ones);
+        @memset(source[109..128], 0);
+
+        const max_bytes = codec.encode_size_max(source.len);
+        const expected = try std.testing.allocator.alignedAlloc(
+            u8,
+            .fromByteUnits(@alignOf(Word)),
+            max_bytes,
+        );
+        defer std.testing.allocator.free(expected);
+        @memset(expected, 0xAA);
+        const expected_len = codec.encode_all(&source, expected);
+
+        const chunked = try std.testing.allocator.alignedAlloc(
+            u8,
+            .fromByteUnits(@alignOf(Word)),
+            max_bytes,
+        );
+        defer std.testing.allocator.free(chunked);
+
+        for ([_]usize{ 1, 2, 3, 5, 17, 64 }) |chunk_words| {
+            @memset(chunked, 0xAA);
+            var encoder = codec.encode_chunks(&source);
+            var written: usize = 0;
+            while (!encoder.done()) {
+                const avail_words = @divExact(chunked.len - written, @sizeOf(Word));
+                const take_bytes = @min(avail_words, chunk_words) * @sizeOf(Word);
+                written += encoder.encode_chunk(@alignCast(chunked[written..][0..take_bytes]));
+            }
+            try std.testing.expectEqual(expected_len, written);
+            try std.testing.expectEqualSlices(u8, expected[0..expected_len], chunked[0..written]);
+            try std.testing.expect(encoder.trailing_zero_runs_count >= 1);
+
+            var decoded: [128]Word = undefined;
+            const decoded_words = codec.decode_all(chunked[0..written], &decoded);
+            try std.testing.expectEqual(source.len, decoded_words);
+            try std.testing.expectEqualSlices(Word, &source, &decoded);
+        }
+    }
 }
