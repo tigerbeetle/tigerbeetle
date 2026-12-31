@@ -578,23 +578,8 @@ pub const Runner = struct {
                             "amqp_client",
                             context,
                         ));
-                        switch (runner.state) {
-                            .recovering => |*recovering| {
-                                assert(recovering.phase == .nack_progress_message);
-                                assert(recovering.timestamp_last != null);
-                                assert(TimestampRange.valid(recovering.timestamp_last.?));
-
-                                const nack = recovering.phase.nack_progress_message;
-                                assert(nack.delivery_tag > 0);
-
-                                runner.state = .{ .last = .{
-                                    .consumer_timestamp = recovering.timestamp_last.?,
-                                    .producer_timestamp = recovering.timestamp_last.? + 1,
-                                } };
-                                runner.vsr_register();
-                            },
-                            else => unreachable,
-                        }
+                        runner.recover_finish();
+                        runner.vsr_register();
                     }
                 }.callback, .{
                     .delivery_tag = message.delivery_tag,
@@ -603,6 +588,23 @@ pub const Runner = struct {
                 });
             },
         }
+    }
+
+    /// Resumes from the timestamp of the progress message.
+    fn recover_finish(self: *Runner) void {
+        assert(self.state == .recovering);
+        assert(self.state.recovering.phase == .nack_progress_message);
+        assert(self.state.recovering.phase.nack_progress_message.delivery_tag > 0);
+
+        // Copy the timestamp before the assignment. Reading it from `self.state` within the
+        // initializer would alias the memory being overwritten.
+        const timestamp_last = self.state.recovering.timestamp_last.?;
+        assert(TimestampRange.valid(timestamp_last));
+
+        self.state = .{ .last = .{
+            .consumer_timestamp = timestamp_last,
+            .producer_timestamp = timestamp_last + 1,
+        } };
     }
 
     fn vsr_register(self: *Runner) void {
@@ -1650,6 +1652,24 @@ test "amqp: ProgressTrackerMessage" {
         const decoded_message = try ProgressTrackerMessage.parse(try decoder.read_table());
         try testing.expectEqual(message.release.value, decoded_message.release.value);
         try testing.expectEqual(message.timestamp, decoded_message.timestamp);
+    }
+}
+
+test "amqp: recover from progress message" {
+    // The low byte matters: when the timestamp was read while overwriting `state`,
+    // a zero byte turned the optional into `null`.
+    for (0..std.math.maxInt(u8) + 1) |low_byte| {
+        const timestamp: u64 = 0x18f66bfc6633c300 | @as(u64, low_byte);
+
+        var runner: Runner = undefined;
+        runner.state = .{ .recovering = .{
+            .timestamp_last = timestamp,
+            .phase = .{ .nack_progress_message = .{ .delivery_tag = 1 } },
+        } };
+        runner.recover_finish();
+
+        try testing.expectEqual(timestamp, runner.state.last.consumer_timestamp);
+        try testing.expectEqual(timestamp + 1, runner.state.last.producer_timestamp);
     }
 }
 
