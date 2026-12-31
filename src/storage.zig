@@ -234,7 +234,8 @@ pub fn StorageType(comptime IO: type) type {
         }
 
         fn start_read(self: *Storage, read: *Storage.Read, bytes_read: ?usize) void {
-            assert(read.offset % constants.sector_size == 0);
+            // A partial read can leave `offset` unaligned (see `target()`), but the end stays put.
+            assert((read.offset + read.buffer.len) % constants.sector_size == 0);
             maybe(bytes_read == 0); // Retrying erroneous read; same offset with smaller window.
 
             const bytes = bytes_read orelse 0;
@@ -361,8 +362,9 @@ pub fn StorageType(comptime IO: type) type {
             // - Another replica requested a block, but we are lagging far behind, and the block
             //   address requested is beyond the end of our data file.
             if (bytes_read == 0) {
-                @memset(read.buffer, 0);
-                self.start_read(read, read.buffer.len);
+                const target = read.target();
+                @memset(target, 0);
+                self.start_read(read, target.len);
                 return;
             }
 

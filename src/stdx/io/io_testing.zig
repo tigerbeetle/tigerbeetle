@@ -175,7 +175,7 @@ pub const IO = struct {
                         std.mem.readPackedIntNative(
                             u1,
                             fault_map,
-                            @divExact(op.offset, common.sector_size),
+                            @divFloor(op.offset, common.sector_size),
                         ) != 0
                     else
                         false;
@@ -191,9 +191,13 @@ pub const IO = struct {
                         return error.InputOutput;
                     }
 
+                    // Like pread(), return a short read at the end of the file.
                     const data = io.files[op.fd].buffer;
-                    stdx.copy_disjoint(.exact, u8, op.buf[0..op.len], data[op.offset..][0..op.len]);
-                    return op.len;
+                    const len = @min(op.len, data.len -| op.offset);
+                    if (len > 0) {
+                        stdx.copy_disjoint(.exact, u8, op.buf[0..len], data[op.offset..][0..len]);
+                    }
+                    return len;
                 }
             },
         );

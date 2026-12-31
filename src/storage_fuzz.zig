@@ -109,6 +109,15 @@ pub fn main(gpa: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
             storage.run();
         }
 
+        // Truncate the data file at any byte, as if its inode size was truncated or corrupted.
+        // Storage must read the missing tail as zeros.
+        if (prng.boolean()) {
+            const size = prng.int_inclusive(usize, storage_size);
+            files[0].buffer = storage_data_stored[0..size];
+            @memset(storage_data_stored[size..], 0);
+            @memset(storage_data_written[size..], 0);
+        }
+
         for (zones) |zone| {
             const ReadDetail = struct {
                 offset_in_zone: u64,
